@@ -426,7 +426,7 @@ window.CanvasEngine = class CanvasEngine {
 
   zoomAtPoint(newLevel, focalClientX, focalClientY) {
     const oldZoom = this.zoom || 1.0;
-    const nextZoom = Math.max(0.15, Math.min(10.0, newLevel));
+    const nextZoom = Math.max(0.15, Math.min(5.0, newLevel));
     if (Math.abs(oldZoom - nextZoom) < 0.0001) return;
 
     const viewportRect = this.viewport.getBoundingClientRect();
@@ -436,7 +436,7 @@ window.CanvasEngine = class CanvasEngine {
     const scrollX = this.viewport.scrollLeft;
     const scrollY = this.viewport.scrollTop;
 
-    const containerW = this.pagesListContainer.offsetWidth || 3600;
+    const containerW = this.pagesListContainer.offsetWidth || 16000;
     const halfW = containerW / 2;
 
     const style = window.getComputedStyle(this.viewport);
@@ -469,7 +469,7 @@ window.CanvasEngine = class CanvasEngine {
 
   pinchZoomAndPan(newLevel, currentMidX, currentMidY, lastMidX, lastMidY) {
     const oldZoom = this.zoom || 1.0;
-    const nextZoom = Math.max(0.15, Math.min(10.0, newLevel));
+    const nextZoom = Math.max(0.15, Math.min(5.0, newLevel));
     const viewportRect = this.viewport.getBoundingClientRect();
 
     const prevMidX = (lastMidX !== undefined) ? lastMidX : currentMidX;
@@ -517,7 +517,7 @@ window.CanvasEngine = class CanvasEngine {
 
   setZoom(level) {
     if (!this.viewport) {
-      this.zoom = Math.max(0.15, Math.min(10.0, level));
+      this.zoom = Math.max(0.15, Math.min(5.0, level));
       this.pagesListContainer.style.transform = `scale(${this.zoom})`;
       this.onZoomChanged(this.zoom);
       this.scheduleZoomResolutionSettling();
@@ -1612,11 +1612,14 @@ window.CanvasEngine = class CanvasEngine {
         if (e.cancelable) e.preventDefault();
         return;
       }
- else if (this.activeLineEndpoints) {
-        // Confirm line edit & hide endpoint handles 🔵 when clicking elsewhere!
+
+      if (this.activeLineEndpoints) {
+        // Confirm line edit & hide endpoint handles 🔵 when clicking elsewhere without starting a new line!
         this.activeLineEndpoints = null;
         this.activeLineStroke = null;
         this.clearLayer(view.uiCtx, view);
+        if (e.cancelable) e.preventDefault();
+        return;
       }
 
       if (this.selectionBox) {
@@ -1644,7 +1647,10 @@ window.CanvasEngine = class CanvasEngine {
           }
         }
 
+        // Tapping outside commits/dismisses the bounding box without immediately drawing a new shape/stroke!
         this.clearSelection();
+        if (e.cancelable) e.preventDefault();
+        return;
       }
 
       if (window.ToolState.currentTool === 'lasso') {
