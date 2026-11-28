@@ -1114,25 +1114,23 @@ window.EditorController = class EditorController {
 
     document.querySelectorAll('#quick-sizes .size-dot').forEach((dot, dotIdx) => {
       bindInstantTap(dot, () => {
+        const tool = window.ToolState.currentTool;
+        const slots = this.getToolSizeSlots(tool);
+        const wasActive = dot.classList.contains('active');
+
         document.querySelectorAll('#quick-sizes .size-dot').forEach(d => d.classList.remove('active'));
         dot.classList.add('active');
 
-        const tool = window.ToolState.currentTool;
-        if (tool === 'highlighter') {
-          const sizes = [14, 24, 38];
-          window.ToolState.highlighterSize = sizes[dotIdx];
-          try { localStorage.setItem('farmnotes_last_hl_size', sizes[dotIdx]); } catch (e) {}
-        } else if (tool === 'pencil') {
-          const sizes = [1.5, 3, 6];
-          window.ToolState.pencilSize = sizes[dotIdx];
-        } else if (tool === 'eraser') {
-          const sizes = [12, 24, 44];
-          window.ToolState.eraserSize = sizes[dotIdx];
-        } else {
-          const sizes = [2, 4, 8];
-          window.ToolState.size = sizes[dotIdx];
-          try { localStorage.setItem('farmnotes_last_size', sizes[dotIdx]); } catch (e) {}
+        if (wasActive) {
+          // Tapped active dot -> open precision GoodNotes-style size slider popover!
+          this.showSizePopover(dotIdx, dot);
+          return;
         }
+
+        // Apply slot size
+        const chosenSize = slots[dotIdx];
+        this.setToolSize(tool, chosenSize);
+        this.updateToolbarSizeDots();
       });
     });
 
@@ -1941,46 +1939,210 @@ window.EditorController = class EditorController {
   }
 
 
+  getToolSizeSlots(tool) {
+    try {
+      if (tool === 'highlighter') {
+        const s = localStorage.getItem('farmnotes_hl_size_slots');
+        return s ? JSON.parse(s) : [10, 20, 32];
+      } else if (tool === 'pencil') {
+        const s = localStorage.getItem('farmnotes_pencil_size_slots');
+        return s ? JSON.parse(s) : [0.3, 1.0, 2.2];
+      } else if (tool === 'eraser') {
+        const s = localStorage.getItem('farmnotes_eraser_size_slots');
+        return s ? JSON.parse(s) : [10, 22, 44];
+      } else {
+        const s = localStorage.getItem('farmnotes_pen_size_slots');
+        return s ? JSON.parse(s) : [0.4, 1.5, 3.5];
+      }
+    } catch (e) {
+      return [0.4, 1.5, 3.5];
+    }
+  }
+
+  saveToolSizeSlots(tool, slots) {
+    try {
+      if (tool === 'highlighter') {
+        localStorage.setItem('farmnotes_hl_size_slots', JSON.stringify(slots));
+      } else if (tool === 'pencil') {
+        localStorage.setItem('farmnotes_pencil_size_slots', JSON.stringify(slots));
+      } else if (tool === 'eraser') {
+        localStorage.setItem('farmnotes_eraser_size_slots', JSON.stringify(slots));
+      } else {
+        localStorage.setItem('farmnotes_pen_size_slots', JSON.stringify(slots));
+      }
+    } catch (e) {}
+  }
+
+  setToolSize(tool, size) {
+    size = parseFloat(size);
+    if (tool === 'highlighter') {
+      window.ToolState.highlighterSize = size;
+      try { localStorage.setItem('farmnotes_last_hl_size', size); } catch (e) {}
+    } else if (tool === 'pencil') {
+      window.ToolState.pencilSize = size;
+    } else if (tool === 'eraser') {
+      window.ToolState.eraserSize = size;
+    } else {
+      window.ToolState.size = size;
+      try { localStorage.setItem('farmnotes_last_size', size); } catch (e) {}
+    }
+  }
+
   updateToolbarSizeDots() {
     const tool = window.ToolState.currentTool;
     const dots = document.querySelectorAll('#quick-sizes .size-dot');
     if (!dots || dots.length < 3) return;
 
-    dots.forEach(d => d.classList.remove('active'));
+    const slots = this.getToolSizeSlots(tool);
+    const activeSize = (tool === 'highlighter') 
+      ? (window.ToolState.highlighterSize || slots[1])
+      : (tool === 'pencil')
+        ? (window.ToolState.pencilSize || slots[1])
+        : (tool === 'eraser')
+          ? (window.ToolState.eraserSize || slots[1])
+          : (window.ToolState.size || slots[0]);
 
-    if (tool === 'highlighter') {
-      const sz = window.ToolState.highlighterSize || 24;
-      dots[0].title = 'เส้นบาง (14px)';
-      dots[1].title = 'เส้นปานกลาง (24px)';
-      dots[2].title = 'เส้นหนา (38px)';
-      if (sz <= 18) dots[0].classList.add('active');
-      else if (sz <= 30) dots[1].classList.add('active');
-      else dots[2].classList.add('active');
-    } else if (tool === 'pencil') {
-      const sz = window.ToolState.pencilSize || 3;
-      dots[0].title = 'เส้นบาง (1.5px)';
-      dots[1].title = 'เส้นปานกลาง (3px)';
-      dots[2].title = 'เส้นหนา (6px)';
-      if (sz <= 2) dots[0].classList.add('active');
-      else if (sz <= 4) dots[1].classList.add('active');
-      else dots[2].classList.add('active');
-    } else if (tool === 'eraser') {
-      const sz = window.ToolState.eraserSize || 20;
-      dots[0].title = 'ยางลบเล็ก (12px)';
-      dots[1].title = 'ยางลบกลาง (24px)';
-      dots[2].title = 'ยางลบใหญ่ (44px)';
-      if (sz <= 16) dots[0].classList.add('active');
-      else if (sz <= 32) dots[1].classList.add('active');
-      else dots[2].classList.add('active');
-    } else {
-      const sz = window.ToolState.size || 4;
-      dots[0].title = 'เส้นบาง (2px)';
-      dots[1].title = 'เส้นปานกลาง (4px)';
-      dots[2].title = 'เส้นหนา (8px)';
-      if (sz <= 2) dots[0].classList.add('active');
-      else if (sz <= 5) dots[1].classList.add('active');
-      else dots[2].classList.add('active');
+    dots.forEach((d, idx) => {
+      d.classList.remove('active');
+      const sz = slots[idx];
+      d.title = `ขนาด ${sz}px (กดซ้ำเพื่อปรับ)`;
+
+      // Update inner dot visual diameter proportionally
+      const span = d.querySelector('span');
+      if (span) {
+        let displayD = 3;
+        if (idx === 0) displayD = 3;
+        else if (idx === 1) displayD = 7;
+        else displayD = 12;
+        span.style.width = `${displayD}px`;
+        span.style.height = `${displayD}px`;
+      }
+
+      // Check if this slot matches current active tool size
+      if (Math.abs(sz - activeSize) < 0.15) {
+        d.classList.add('active');
+      }
+    });
+
+    // If none matched, mark closest
+    const hasActive = Array.from(dots).some(d => d.classList.contains('active'));
+    if (!hasActive && dots[0]) {
+      let closestIdx = 0;
+      let minDiff = 9999;
+      slots.forEach((s, i) => {
+        const diff = Math.abs(s - activeSize);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closestIdx = i;
+        }
+      });
+      dots[closestIdx].classList.add('active');
     }
+  }
+
+  showSizePopover(dotIdx, dotEl) {
+    if (!this.toolPopover) return;
+    this.toolPopover.classList.remove('fading-out');
+
+    const toolbarEl = document.getElementById('main-toolbar');
+    this.toolPopover.style.top = '';
+    this.toolPopover.style.bottom = '';
+    this.toolPopover.style.left = '';
+    this.toolPopover.style.right = '';
+    this.toolPopover.style.transform = '';
+
+    if (toolbarEl.classList.contains('pos-top')) {
+      this.toolPopover.style.top = '76px';
+      this.toolPopover.style.left = '50%';
+      this.toolPopover.style.transform = 'translateX(-50%)';
+    } else if (toolbarEl.classList.contains('pos-right')) {
+      this.toolPopover.style.top = '16px';
+      this.toolPopover.style.right = '76px';
+    } else {
+      this.toolPopover.style.top = '16px';
+      this.toolPopover.style.left = '76px';
+    }
+
+    const tool = window.ToolState.currentTool;
+    const slots = this.getToolSizeSlots(tool);
+    let curSize = slots[dotIdx] || 0.4;
+    const isPenLike = (tool === 'pen' || tool === 'pencil');
+    const isHL = (tool === 'highlighter');
+    const isEraser = (tool === 'eraser');
+
+    const minVal = isHL ? 4 : isEraser ? 6 : 0.1;
+    const maxVal = isHL ? 50 : isEraser ? 60 : 8.0;
+    const stepVal = isPenLike ? 0.1 : 1;
+
+    const quickPills = isPenLike 
+      ? [0.2, 0.4, 0.6, 0.8, 1.2, 1.8, 2.5, 4.0] 
+      : isHL 
+        ? [8, 14, 20, 26, 34, 44]
+        : [8, 16, 24, 36, 48, 64];
+
+    const toolName = tool === 'highlighter' ? 'ไฮไลท์' : tool === 'pencil' ? 'ดินสอ' : tool === 'eraser' ? 'ยางลบ' : 'ปากกา';
+
+    this.toolPopover.innerHTML = `
+      <div class="form-group" style="margin-bottom:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <label style="margin-bottom:0; font-weight:600; font-size:12.5px; color:var(--gn-text-primary);">ขนาดหัว${toolName} (ช่องที่ ${dotIdx + 1})</label>
+          <span id="pop-size-badge" style="font-weight:700; color:var(--gn-orange); font-size:13px; background:rgba(255,149,0,0.12); padding:2px 8px; border-radius:6px;">${curSize} px</span>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:center; height:34px; background:#F2F2F7; border-radius:8px; margin-bottom:12px; border:1px solid var(--gn-border);">
+          <div id="pop-size-preview" style="width:${Math.max(1, curSize * (isHL ? 0.7 : 2.5))}px; height:${Math.max(1, curSize * (isHL ? 0.7 : 2.5))}px; max-height:28px; max-width:28px; background:var(--gn-text-primary); border-radius:50%; transition:all 0.1s ease;"></div>
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <input type="range" id="pop-size-slider" min="${minVal}" max="${maxVal}" step="${stepVal}" value="${curSize}" style="width:100%; accent-color:var(--gn-orange); cursor:pointer;">
+        </div>
+
+        <div class="option-chips-group" style="flex-wrap:wrap; gap:5px; margin-top:0;">
+          ${quickPills.map(v => `<button class="option-chip ${Math.abs(v - curSize) < 0.05 ? 'active' : ''}" data-val="${v}" style="flex:0 0 auto; padding:5px 9px; font-size:11.5px;">${v}px</button>`).join('')}
+        </div>
+      </div>
+    `;
+
+    this.toolPopover.classList.remove('hidden');
+
+    const slider = this.toolPopover.querySelector('#pop-size-slider');
+    const badge = this.toolPopover.querySelector('#pop-size-badge');
+    const preview = this.toolPopover.querySelector('#pop-size-preview');
+    const chips = this.toolPopover.querySelectorAll('.option-chip');
+
+    const updateSize = (newVal) => {
+      newVal = parseFloat(newVal);
+      curSize = newVal;
+      slots[dotIdx] = newVal;
+      this.saveToolSizeSlots(tool, slots);
+      this.setToolSize(tool, newVal);
+      badge.textContent = `${newVal} px`;
+      const pSz = Math.max(1, newVal * (isHL ? 0.7 : 2.5));
+      preview.style.width = `${Math.min(28, pSz)}px`;
+      preview.style.height = `${Math.min(28, pSz)}px`;
+      if (slider) slider.value = newVal;
+
+      chips.forEach(c => {
+        if (Math.abs(parseFloat(c.dataset.val) - newVal) < 0.05) {
+          c.classList.add('active');
+        } else {
+          c.classList.remove('active');
+        }
+      });
+
+      this.updateToolbarSizeDots();
+      this.resetToolPopoverAutoFade();
+    };
+
+    if (slider) {
+      slider.addEventListener('input', (e) => updateSize(e.target.value));
+    }
+
+    chips.forEach(c => {
+      c.addEventListener('click', () => updateSize(c.dataset.val));
+    });
+
+    this.resetToolPopoverAutoFade();
   }
 
   updateToolColorIndicators() {

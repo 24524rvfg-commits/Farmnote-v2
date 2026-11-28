@@ -2057,7 +2057,7 @@ window.CanvasEngine = class CanvasEngine {
         const dist = Math.hypot(dx, dy);
 
         // 1. Hardware Jitter Deadzone: ignore sub-pixel digitizer quantization while preserving tiny Thai accents
-        const deadzone = Math.max(0.35, 0.5 / (this.zoom || 1.0));
+        const deadzone = Math.max(0.15, 0.4 / (this.zoom || 1.0));
         if (dist < deadzone && this.currentPoints.length > 1) {
           continue;
         }
@@ -3083,7 +3083,7 @@ window.CanvasEngine = class CanvasEngine {
     if (points.length === 1) {
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(points[0].x, points[0].y, Math.max(0.5, size / 2), 0, Math.PI * 2);
+      ctx.arc(points[0].x, points[0].y, Math.max(0.05, size / 2), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;
@@ -3150,12 +3150,12 @@ window.CanvasEngine = class CanvasEngine {
         const n = points.length;
         const widths = new Float32Array(n);
         const pr0 = (points[0].pressure !== undefined && !isNaN(points[0].pressure) && points[0].pressure > 0) ? points[0].pressure : 0.5;
-        let curW = Math.max(0.6, size * (penStyle === 'brush' ? (0.25 + pr0 * 1.35) : (0.45 + pr0 * 0.85)));
+        let curW = Math.max(0.08, size * (penStyle === 'brush' ? (0.25 + pr0 * 1.35) : (0.45 + pr0 * 0.85)));
         widths[0] = curW;
         for (let i = 1; i < n; i++) {
           const pr = (points[i].pressure !== undefined && !isNaN(points[i].pressure) && points[i].pressure > 0) ? points[i].pressure : 0.5;
           const factor = penStyle === 'brush' ? (0.25 + pr * 1.35) : (0.45 + pr * 0.85);
-          const targetW = Math.max(0.6, size * factor);
+          const targetW = Math.max(0.08, size * factor);
           curW = curW * 0.65 + targetW * 0.35;
           widths[i] = curW;
         }
