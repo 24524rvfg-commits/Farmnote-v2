@@ -4639,9 +4639,9 @@ window.CanvasEngine = class CanvasEngine {
     const currentZoom = Math.max(0.1, this.zoom || 1.0);
 
     // Screen-space constant thickness: line remains consistent on physical screen at any zoom level
-    const outerWidth = 5.0 / currentZoom;
-    const innerWidth = 2.0 / currentZoom;
-    const blurRadius = 10.0 / currentZoom;
+    const outerWidth = 8.0 / currentZoom;
+    const innerWidth = 3.5 / currentZoom;
+    const blurRadius = 15.0 / currentZoom;
 
     ctx.save();
 
@@ -4682,7 +4682,7 @@ window.CanvasEngine = class CanvasEngine {
       this.laserAnimId = null;
     }
     this.laserState = 'fading';
-    let fadeDelay = 1200; // Hold for 1.2s before fading so multiple strokes can be written in time
+    let fadeDelay = 700; // Hold for 700ms before fading so multiple strokes can be written in time
 
     const fadeStep = () => {
       // If user started writing again, exit this fade loop
