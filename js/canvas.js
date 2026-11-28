@@ -426,7 +426,7 @@ window.CanvasEngine = class CanvasEngine {
 
   zoomAtPoint(newLevel, focalClientX, focalClientY) {
     const oldZoom = this.zoom || 1.0;
-    const nextZoom = Math.max(0.15, Math.min(3.0, newLevel));
+    const nextZoom = Math.max(0.15, Math.min(10.0, newLevel));
     if (Math.abs(oldZoom - nextZoom) < 0.0001) return;
 
     const viewportRect = this.viewport.getBoundingClientRect();
@@ -463,7 +463,7 @@ window.CanvasEngine = class CanvasEngine {
 
   pinchZoomAndPan(newLevel, currentMidX, currentMidY, lastMidX, lastMidY) {
     const oldZoom = this.zoom || 1.0;
-    const nextZoom = Math.max(0.15, Math.min(3.0, newLevel));
+    const nextZoom = Math.max(0.15, Math.min(10.0, newLevel));
     const viewportRect = this.viewport.getBoundingClientRect();
 
     const prevMidX = (lastMidX !== undefined) ? lastMidX : currentMidX;
@@ -505,7 +505,7 @@ window.CanvasEngine = class CanvasEngine {
 
   setZoom(level) {
     if (!this.viewport) {
-      this.zoom = Math.max(0.15, Math.min(3.0, level));
+      this.zoom = Math.max(0.15, Math.min(10.0, level));
       this.pagesListContainer.style.transform = `scale(${this.zoom})`;
       this.onZoomChanged(this.zoom);
       this.scheduleZoomResolutionSettling();

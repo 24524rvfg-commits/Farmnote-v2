@@ -1134,6 +1134,10 @@ window.EditorController = class EditorController {
       });
     });
 
+    if (window.ToolState.size === 0.4 || window.ToolState.size < 0.6) {
+      this.setToolSize('pen', 1.0);
+    }
+
     this.updateToolbarSizeDots();
     // Activate the saved tool on initial setup
     const initialTool = (window.ToolState.currentTool && window.ToolState.currentTool !== 'image') ? window.ToolState.currentTool : 'pen';
@@ -1946,16 +1950,26 @@ window.EditorController = class EditorController {
         return s ? JSON.parse(s) : [10, 20, 32];
       } else if (tool === 'pencil') {
         const s = localStorage.getItem('farmnotes_pencil_size_slots');
-        return s ? JSON.parse(s) : [0.3, 1.0, 2.2];
+        return s ? JSON.parse(s) : [0.6, 1.2, 2.5];
       } else if (tool === 'eraser') {
         const s = localStorage.getItem('farmnotes_eraser_size_slots');
         return s ? JSON.parse(s) : [10, 22, 44];
       } else {
         const s = localStorage.getItem('farmnotes_pen_size_slots');
-        return s ? JSON.parse(s) : [0.4, 1.5, 3.5];
+        if (s) {
+          const parsed = JSON.parse(s);
+          if (parsed && parsed.length >= 3) {
+            if (parsed[0] === 0.4 || parsed[0] < 0.6) {
+              parsed[0] = 1.0;
+              this.saveToolSizeSlots('pen', parsed);
+            }
+            return parsed;
+          }
+        }
+        return [1.0, 2.0, 4.0];
       }
     } catch (e) {
-      return [0.4, 1.5, 3.5];
+      return [1.0, 2.0, 4.0];
     }
   }
 
@@ -2065,17 +2079,17 @@ window.EditorController = class EditorController {
 
     const tool = window.ToolState.currentTool;
     const slots = this.getToolSizeSlots(tool);
-    let curSize = slots[dotIdx] || 0.4;
+    let curSize = slots[dotIdx] || 1.0;
     const isPenLike = (tool === 'pen' || tool === 'pencil');
     const isHL = (tool === 'highlighter');
     const isEraser = (tool === 'eraser');
 
-    const minVal = isHL ? 4 : isEraser ? 6 : 0.1;
+    const minVal = isHL ? 4 : isEraser ? 6 : 0.2;
     const maxVal = isHL ? 50 : isEraser ? 60 : 8.0;
     const stepVal = isPenLike ? 0.1 : 1;
 
     const quickPills = isPenLike 
-      ? [0.2, 0.4, 0.6, 0.8, 1.2, 1.8, 2.5, 4.0] 
+      ? [0.5, 0.8, 1.0, 1.5, 2.0, 2.8, 4.0, 6.0] 
       : isHL 
         ? [8, 14, 20, 26, 34, 44]
         : [8, 16, 24, 36, 48, 64];
