@@ -18,11 +18,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <!-- App Stylesheets -->
-  <link rel="stylesheet" href="css/reset.css?v=2.14.18">
-  <link rel="stylesheet" href="css/theme.css?v=2.14.18">
-  <link rel="stylesheet" href="css/library.css?v=2.14.18">
-  <link rel="stylesheet" href="css/editor.css?v=2.14.18">
-  <link rel="stylesheet" href="css/calendar.css?v=2.14.18">
+  <link rel="stylesheet" href="css/reset.css?v=2.14.19">
+  <link rel="stylesheet" href="css/theme.css?v=2.14.19">
+  <link rel="stylesheet" href="css/library.css?v=2.14.19">
+  <link rel="stylesheet" href="css/editor.css?v=2.14.19">
+  <link rel="stylesheet" href="css/calendar.css?v=2.14.19">
 
   <!-- External Libraries: Google Identity Services, PDF.js & pdf-lib -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -32,7 +32,7 @@
   <!-- Auto-Purge Cache & Service Worker on Version Bump (Fixes Chromebook 403 & stale code) -->
   <script>
     (function() {
-      const APP_VER = '2.14.18';
+      const APP_VER = '2.14.19';
       if (localStorage.getItem('farmnotes_app_version') !== APP_VER) {
         localStorage.setItem('farmnotes_app_version', APP_VER);
         if ('caches' in window) {
@@ -1239,9 +1239,6 @@
               <button class="cr-source-chip active" data-source="my-drive">
                 <i class="fa-solid fa-hard-drive"></i> ไดรฟ์ของฉัน
               </button>
-              <button class="cr-source-chip" data-source="recent">
-                <i class="fa-solid fa-clock-rotate-left"></i> ล่าสุด
-              </button>
               <button class="cr-source-chip" data-source="shared-with-me">
                 <i class="fa-solid fa-user-group"></i> แชร์กับฉัน
               </button>
@@ -1250,13 +1247,21 @@
               </button>
             </div>
 
-            <!-- Breadcrumbs Navigation Bar -->
+            <!-- Breadcrumbs & Sort Navigation Bar -->
             <div class="cr-drive-nav-bar" id="cr-drive-nav-bar">
               <button class="btn-secondary btn-sm cr-drive-btn-up" id="btn-cr-drive-up" title="ขึ้นไปโฟลเดอร์ก่อนหน้า" disabled>
                 <i class="fa-solid fa-arrow-left"></i> ย้อนกลับ
               </button>
               <div class="cr-drive-breadcrumbs" id="cr-drive-breadcrumbs">
                 <span class="cr-drive-crumb active"><i class="fa-brands fa-google-drive"></i> ไดรฟ์ของฉัน</span>
+              </div>
+              <div class="cr-drive-sort-wrap" title="จัดเรียงไฟล์ในโฟลเดอร์นี้">
+                <i class="fa-solid fa-arrow-down-wide-short"></i>
+                <select id="cr-drive-sort-select" class="cr-drive-sort-select">
+                  <option value="name_asc">ชื่อ (ก - ฮ)</option>
+                  <option value="recency">ล่าสุด (แก้ไขล่าสุด)</option>
+                  <option value="name_desc">ชื่อ (ฮ - ก)</option>
+                </select>
               </div>
             </div>
 
@@ -1298,15 +1303,15 @@
 
   <!-- Standard Application Scripts (No module / Works on file:// protocol!) -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="js/tools.js?v=2.14.18"></script>
-  <script src="js/storage.js?v=2.14.18"></script>
-  <script src="js/canvas.js?v=2.14.18"></script>
-  <script src="js/pdf.js?v=2.14.18"></script>
-  <script src="js/classroom.js?v=2.14.18"></script>
-  <script src="js/calendar.js?v=2.14.18"></script>
-  <script src="js/library.js?v=2.14.18"></script>
-  <script src="js/editor.js?v=2.14.18"></script>
-  <script src="js/app.js?v=2.14.18"></script>
+  <script src="js/tools.js?v=2.14.19"></script>
+  <script src="js/storage.js?v=2.14.19"></script>
+  <script src="js/canvas.js?v=2.14.19"></script>
+  <script src="js/pdf.js?v=2.14.19"></script>
+  <script src="js/classroom.js?v=2.14.19"></script>
+  <script src="js/calendar.js?v=2.14.19"></script>
+  <script src="js/library.js?v=2.14.19"></script>
+  <script src="js/editor.js?v=2.14.19"></script>
+  <script src="js/app.js?v=2.14.19"></script>
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

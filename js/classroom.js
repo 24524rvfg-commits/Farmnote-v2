@@ -35,6 +35,10 @@
       this.currentDriveSource = 'my-drive';
       this.currentCourse = null;
       this.tokenClient = null;
+      this.driveSortBy = localStorage.getItem('farmnotes_drive_sort') || 'name_asc';
+      this.currentDriveFolders = [];
+      this.currentDrivePdfFiles = [];
+      this.lastSearchQuery = '';
 
       // DOM Elements
       this.modal = null;
@@ -45,6 +49,7 @@
       this.driveBreadcrumbsEl = null;
       this.driveBtnUp = null;
       this.driveSourceChipsEl = null;
+      this.driveSortSelect = null;
       this.linkImportView = null;
     }
 
@@ -78,6 +83,7 @@
       this.driveBreadcrumbsEl = document.getElementById('cr-drive-breadcrumbs');
       this.driveBtnUp = document.getElementById('btn-cr-drive-up');
       this.driveSourceChipsEl = document.getElementById('cr-drive-source-chips');
+      this.driveSortSelect = document.getElementById('cr-drive-sort-select');
       this.accountBanner = document.getElementById('cr-account-banner');
       this.courseHeaderTitle = document.getElementById('cr-course-header-title');
       this.courseHeaderSubtitle = document.getElementById('cr-course-header-subtitle');
@@ -201,6 +207,16 @@
       if (this.driveBtnUp) {
         this.driveBtnUp.addEventListener('click', () => {
           this.navigateUpDriveFolder();
+        });
+      }
+
+      // Drive Sort selector (v2.14.19)
+      if (this.driveSortSelect) {
+        this.driveSortSelect.value = this.driveSortBy;
+        this.driveSortSelect.addEventListener('change', (e) => {
+          this.driveSortBy = e.target.value;
+          localStorage.setItem('farmnotes_drive_sort', this.driveSortBy);
+          this.applySortAndRender();
         });
       }
 
@@ -822,9 +838,7 @@
       this.currentDriveSource = source || 'my-drive';
       if (this.driveSearchInput) this.driveSearchInput.value = '';
 
-      if (this.currentDriveSource === 'recent') {
-        this.driveFolderStack = [{ id: 'recent', name: 'ล่าสุด' }];
-      } else if (this.currentDriveSource === 'shared-with-me') {
+      if (this.currentDriveSource === 'shared-with-me') {
         this.driveFolderStack = [{ id: 'shared-with-me', name: 'แชร์กับฉัน' }];
       } else if (this.currentDriveSource === 'starred') {
         this.driveFolderStack = [{ id: 'starred', name: 'ที่ติดดาว' }];
@@ -865,7 +879,6 @@
       if (!this.driveBreadcrumbsEl) return;
 
       const getSourceIcon = (source) => {
-        if (source === 'recent') return '<i class="fa-solid fa-clock-rotate-left"></i> ';
         if (source === 'shared-with-me') return '<i class="fa-solid fa-user-group"></i> ';
         if (source === 'starred') return '<i class="fa-solid fa-star"></i> ';
         return '<i class="fa-solid fa-hard-drive"></i> ';
@@ -962,8 +975,6 @@
         if (searchQuery) {
           const safeQ = searchQuery.replace(/'/g, "\\'");
           q = `trashed = false and (name contains '${safeQ}') and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
-        } else if (currentFolder.id === 'recent') {
-          q = `trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
         } else if (currentFolder.id === 'shared-with-me') {
           q = `sharedWithMe = true and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
         } else if (currentFolder.id === 'starred') {
@@ -975,10 +986,14 @@
         const url = new URL('https://www.googleapis.com/drive/v3/files');
         url.searchParams.set('q', q);
         url.searchParams.set('fields', 'files(id, name, mimeType, modifiedTime, viewedByMeTime, size, iconLink, thumbnailLink, webViewLink)');
-        if (currentFolder.id === 'recent') {
-          url.searchParams.set('orderBy', 'recency desc');
-        } else if (currentFolder.id !== 'shared-with-me') {
-          url.searchParams.set('orderBy', 'folder,name');
+        if (currentFolder.id !== 'shared-with-me') {
+          if (this.driveSortBy === 'recency') {
+            url.searchParams.set('orderBy', 'folder,modifiedTime desc');
+          } else if (this.driveSortBy === 'name_desc') {
+            url.searchParams.set('orderBy', 'folder,name desc');
+          } else {
+            url.searchParams.set('orderBy', 'folder,name');
+          }
         }
         url.searchParams.set('pageSize', '100');
 
@@ -1011,13 +1026,11 @@
           }
         });
 
-        // Natural sort folders & files (preserve recency order if viewing 'recent')
-        if (currentFolder.id !== 'recent') {
-          folders.sort((a, b) => a.name.localeCompare(b.name, 'th'));
-          pdfFiles.sort((a, b) => a.name.localeCompare(b.name, 'th'));
-        }
+        this.currentDriveFolders = folders;
+        this.currentDrivePdfFiles = pdfFiles;
+        this.lastSearchQuery = searchQuery;
 
-        this.renderDriveContent(folders, pdfFiles, searchQuery);
+        this.applySortAndRender();
       } catch (err) {
         console.error('Failed to load Drive content:', err);
         if (!silent && this.driveFilesListEl) {
@@ -1037,6 +1050,25 @@
       } finally {
         if (refreshIcon) refreshIcon.classList.remove('fa-spin');
       }
+    }
+
+    applySortAndRender() {
+      if (!this.currentDriveFolders || !this.currentDrivePdfFiles) return;
+      const folders = [...this.currentDriveFolders];
+      const pdfFiles = [...this.currentDrivePdfFiles];
+
+      if (this.driveSortBy === 'recency') {
+        folders.sort((a, b) => new Date(b.modifiedTime || 0) - new Date(a.modifiedTime || 0));
+        pdfFiles.sort((a, b) => new Date(b.modifiedTime || 0) - new Date(a.modifiedTime || 0));
+      } else if (this.driveSortBy === 'name_desc') {
+        folders.sort((a, b) => b.name.localeCompare(a.name, 'th'));
+        pdfFiles.sort((a, b) => b.name.localeCompare(a.name, 'th'));
+      } else {
+        folders.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+        pdfFiles.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+      }
+
+      this.renderDriveContent(folders, pdfFiles, this.lastSearchQuery || '');
     }
 
     renderDriveContent(folders, pdfFiles, query = '') {

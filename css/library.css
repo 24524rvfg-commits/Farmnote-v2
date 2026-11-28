@@ -1544,6 +1544,43 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
 }
 
+.cr-drive-sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: #8E8E93;
+  font-size: 12px;
+}
+
+.cr-drive-sort-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: #F2F2F7 url("data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%238E8E93'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolyline%20points='6%209%2012%2015%2018%209'%3E%3C/polyline%3E%3C/svg%3E") no-repeat right 8px center;
+  background-size: 10px;
+  border: 1px solid #D1D1D6;
+  border-radius: 6px;
+  padding: 4px 24px 4px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #1D1D1F;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+.cr-drive-sort-select:hover {
+  border-color: #007AFF;
+  background-color: #FFFFFF;
+}
+
+.cr-drive-sort-select:focus {
+  border-color: #007AFF;
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.15);
+}
+
 .cr-drive-btn-up {
   display: inline-flex;
   align-items: center;
