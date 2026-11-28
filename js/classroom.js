@@ -822,7 +822,9 @@
       this.currentDriveSource = source || 'my-drive';
       if (this.driveSearchInput) this.driveSearchInput.value = '';
 
-      if (this.currentDriveSource === 'shared-with-me') {
+      if (this.currentDriveSource === 'recent') {
+        this.driveFolderStack = [{ id: 'recent', name: 'ล่าสุด' }];
+      } else if (this.currentDriveSource === 'shared-with-me') {
         this.driveFolderStack = [{ id: 'shared-with-me', name: 'แชร์กับฉัน' }];
       } else if (this.currentDriveSource === 'starred') {
         this.driveFolderStack = [{ id: 'starred', name: 'ที่ติดดาว' }];
@@ -863,6 +865,7 @@
       if (!this.driveBreadcrumbsEl) return;
 
       const getSourceIcon = (source) => {
+        if (source === 'recent') return '<i class="fa-solid fa-clock-rotate-left"></i> ';
         if (source === 'shared-with-me') return '<i class="fa-solid fa-user-group"></i> ';
         if (source === 'starred') return '<i class="fa-solid fa-star"></i> ';
         return '<i class="fa-solid fa-hard-drive"></i> ';
@@ -959,6 +962,8 @@
         if (searchQuery) {
           const safeQ = searchQuery.replace(/'/g, "\\'");
           q = `trashed = false and (name contains '${safeQ}') and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
+        } else if (currentFolder.id === 'recent') {
+          q = `trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
         } else if (currentFolder.id === 'shared-with-me') {
           q = `sharedWithMe = true and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
         } else if (currentFolder.id === 'starred') {
@@ -969,8 +974,10 @@
 
         const url = new URL('https://www.googleapis.com/drive/v3/files');
         url.searchParams.set('q', q);
-        url.searchParams.set('fields', 'files(id, name, mimeType, modifiedTime, size, iconLink, thumbnailLink, webViewLink)');
-        if (currentFolder.id !== 'shared-with-me') {
+        url.searchParams.set('fields', 'files(id, name, mimeType, modifiedTime, viewedByMeTime, size, iconLink, thumbnailLink, webViewLink)');
+        if (currentFolder.id === 'recent') {
+          url.searchParams.set('orderBy', 'recency desc');
+        } else if (currentFolder.id !== 'shared-with-me') {
           url.searchParams.set('orderBy', 'folder,name');
         }
         url.searchParams.set('pageSize', '100');
@@ -1004,9 +1011,11 @@
           }
         });
 
-        // Natural sort folders & files
-        folders.sort((a, b) => a.name.localeCompare(b.name, 'th'));
-        pdfFiles.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+        // Natural sort folders & files (preserve recency order if viewing 'recent')
+        if (currentFolder.id !== 'recent') {
+          folders.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+          pdfFiles.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+        }
 
         this.renderDriveContent(folders, pdfFiles, searchQuery);
       } catch (err) {

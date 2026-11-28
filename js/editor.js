@@ -928,13 +928,66 @@ window.EditorController = class EditorController {
       }
     });
 
+    // ── Export Dropdown Menu (Clean & Compact) ──────────────────────────────
+    const btnExportDropdown  = document.getElementById('btn-export-dropdown');
+    const menuExportDropdown = document.getElementById('menu-export-dropdown');
+    const exportChevron      = document.getElementById('export-chevron');
+
+    if (btnExportDropdown && menuExportDropdown) {
+      btnExportDropdown.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const isHidden = menuExportDropdown.classList.contains('hidden');
+        menuExportDropdown.classList.toggle('hidden', !isHidden);
+        if (exportChevron) exportChevron.classList.toggle('open', isHidden);
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!menuExportDropdown.classList.contains('hidden') && !e.target.closest('#wrap-export-menu')) {
+          menuExportDropdown.classList.add('hidden');
+          if (exportChevron) exportChevron.classList.remove('open');
+        }
+      });
+    }
+
+    const closeExportMenu = () => {
+      if (menuExportDropdown) menuExportDropdown.classList.add('hidden');
+      if (exportChevron) exportChevron.classList.remove('open');
+    };
+
     document.getElementById('btn-export').addEventListener('click', async () => {
+      closeExportMenu();
       try {
         await window.PDFEngine.exportNotebookToPDF(this.currentNotebook, this.pages, this.canvasEngine);
       } catch (err) {
         console.error('Export error:', err);
       }
     });
+
+    const btnExportNative = document.getElementById('btn-export-native');
+    if (btnExportNative) {
+      btnExportNative.addEventListener('click', async () => {
+        closeExportMenu();
+        if (!this.currentNotebook) return;
+        try {
+          await this.flushPendingSaves();
+          if (window.CustomDialog && window.CustomDialog.toast) {
+            window.CustomDialog.toast(`กำลังส่งออกสมุดแบบเวกเตอร์ (.farmnotes)...`);
+          }
+          await window.Storage.exportSingleNotebook(this.currentNotebook.id);
+          if (window.CustomDialog && window.CustomDialog.toast) {
+            window.CustomDialog.toast(`ส่งออกไฟล์สมุดสำเร็จ! (สามารถนำเข้าและลบ/แก้ไขได้ 100%)`, 3000);
+          }
+        } catch (err) {
+          console.error('Export native error:', err);
+          if (window.CustomDialog && window.CustomDialog.alert) {
+            window.CustomDialog.alert('เกิดข้อผิดพลาด', 'ไม่สามารถส่งออกสมุดได้: ' + err.message);
+          } else {
+            alert('ไม่สามารถส่งออกสมุดได้: ' + err.message);
+          }
+        }
+      });
+    }
 
     document.getElementById('btn-save-pdf').addEventListener('click', async () => {
       const btn        = document.getElementById('btn-save-pdf');
