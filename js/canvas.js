@@ -1382,21 +1382,35 @@ window.CanvasEngine = class CanvasEngine {
     // Left-Handed Stylus Offset & Tilt Compensation:
     // When left-handed writers tilt the pen leftward (negative tiltX), digitizers and glass parallax
     // misplace the detected center to the left of the actual physical tip.
-    // We compensate by shifting X to the right.
-    let compX = 0;
+    // We compensate by shifting X to the right in physical screen space, scaled relative to pen size.
+    let compX_screen = 0;
     if (e.pointerType === 'pen' && this.isLeftHanded) {
-      compX += (this.stylusOffsetX || 0);
+      const curTool = window.ToolState ? window.ToolState.currentTool : 'pen';
+      const curSize = window.ToolState ? (
+        curTool === 'highlighter' ? (window.ToolState.highlighterSize || 20) :
+        curTool === 'pencil' ? (window.ToolState.pencilSize || 1.2) :
+        (window.ToolState.size || 2.0)
+      ) : 2.0;
+
+      // Scale offset dynamically relative to 2.0px baseline so fine pens don't overshoot
+      const sizeScale = curTool === 'highlighter'
+        ? 1.0 
+        : Math.max(0.35, Math.min(1.5, Math.sqrt(curSize / 2.0)));
+
+      compX_screen += (this.stylusOffsetX || 0) * sizeScale;
 
       if (this.autoTiltCompensation && tiltX < 0) {
         // tiltX is negative (-10 to -70 deg), add proportional offset based on tilt angle
         const tiltIntensity = Math.min(1.8, Math.abs(tiltX) / 30);
-        compX += (tiltIntensity * 2.5);
+        compX_screen += (tiltIntensity * 2.5 * sizeScale);
       }
     }
 
+    const currentZoom = this.zoom || 1.0;
+
     return {
-      x: (e.clientX - rect.left) / this.zoom + compX,
-      y: (e.clientY - rect.top) / this.zoom,
+      x: (e.clientX - rect.left + compX_screen) / currentZoom,
+      y: (e.clientY - rect.top) / currentZoom,
       pressure: (e.pressure !== undefined && e.pressure > 0) ? e.pressure : 0.5,
       tilt,
       tiltX,
