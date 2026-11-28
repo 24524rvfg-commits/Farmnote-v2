@@ -451,9 +451,15 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
+    const newPad = Math.round(Math.max(600, 280 * nextZoom));
+    if (newPad !== paddingTop) {
+      this.viewport.style.paddingTop    = `${newPad}px`;
+      this.viewport.style.paddingBottom = `${newPad}px`;
+    }
+
     // Compute exact scroll position to keep focal point locked under cursor/fingers
     const newScrollX = halfW + Px * nextZoom - focalVpX;
-    const newScrollY = paddingTop + Py * nextZoom - focalVpY;
+    const newScrollY = newPad + Py * nextZoom - focalVpY;
 
     this.viewport.scrollLeft = Math.max(0, newScrollX);
     this.viewport.scrollTop  = Math.max(0, newScrollY);
@@ -475,7 +481,7 @@ window.CanvasEngine = class CanvasEngine {
     const scrollX = this.viewport.scrollLeft;
     const scrollY = this.viewport.scrollTop;
 
-    const containerW = this.pagesListContainer.offsetWidth || 3600;
+    const containerW = this.pagesListContainer.offsetWidth || 16000;
     const halfW = containerW / 2;
 
     const style = window.getComputedStyle(this.viewport);
@@ -490,12 +496,18 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
+    const newPad = Math.round(Math.max(600, 280 * nextZoom));
+    if (newPad !== paddingTop) {
+      this.viewport.style.paddingTop    = `${newPad}px`;
+      this.viewport.style.paddingBottom = `${newPad}px`;
+    }
+
     // Current finger midpoint (includes 2-finger panning!)
     const curFocalVpX = currentMidX - viewportRect.left;
     const curFocalVpY = currentMidY - viewportRect.top;
 
     const newScrollX = halfW + Px * nextZoom - curFocalVpX;
-    const newScrollY = paddingTop + Py * nextZoom - curFocalVpY;
+    const newScrollY = newPad + Py * nextZoom - curFocalVpY;
 
     this.viewport.scrollLeft = Math.max(0, newScrollX);
     this.viewport.scrollTop  = Math.max(0, newScrollY);
@@ -515,21 +527,22 @@ window.CanvasEngine = class CanvasEngine {
     const centerX = viewportRect.left + viewportRect.width / 2;
     const centerY = viewportRect.top + viewportRect.height / 2;
     this.zoomAtPoint(level, centerX, centerY);
-    this._updateViewportPadding();
     this.scheduleZoomResolutionSettling();
   }
 
   // Dynamically expands the gray workspace padding so there's always room to rest palm
-  // when zoomed in. Base: 300px. At 3× zoom: 900px+ on each side.
+  // when zoomed in, while preserving exact scrollTop so the view never jumps.
   _updateViewportPadding() {
     if (!this.viewport) return;
+    const style = window.getComputedStyle(this.viewport);
+    const oldPad = parseFloat(style.paddingTop) || 300;
     const z = this.zoom || 1.0;
-    // Vertical palm-rest margin only — horizontal gray workspace comes from
-    // canvas-pages-list min-width:3600px, not viewport padding.
-    const vertPx = Math.round(Math.max(300, 280 * z));
-    this.viewport.style.paddingTop    = `${vertPx}px`;
-    this.viewport.style.paddingBottom = `${vertPx}px`;
-    // Ensure horizontal padding stays 0 (CSS sets it but JS overrides to be safe)
+    const vertPx = Math.round(Math.max(600, 280 * z));
+    if (vertPx !== oldPad) {
+      this.viewport.style.paddingTop    = `${vertPx}px`;
+      this.viewport.style.paddingBottom = `${vertPx}px`;
+      this.viewport.scrollTop += (vertPx - oldPad);
+    }
     this.viewport.style.paddingLeft  = '0';
     this.viewport.style.paddingRight = '0';
   }
@@ -757,12 +770,12 @@ window.CanvasEngine = class CanvasEngine {
     this.pageViews = [];
 
     // Dynamically calculate workspace min-width based on maximum page width (portrait/landscape)
-    // so left & right gray workspace padding is ALWAYS 100% equal (1400px each)
+    // scaled to accommodate up to 10x (1000%) zoom at the extreme left/right edges without clamping
     let maxW = 794;
     pages.forEach(p => {
       if (p.width && p.width > maxW) maxW = p.width;
     });
-    const containerW = Math.max(3600, maxW + 2800);
+    const containerW = Math.max(16000, maxW * 12 + 4000);
     this.containerWidth = containerW;
     this.pagesListContainer.style.minWidth = `${containerW}px`;
 
@@ -912,7 +925,7 @@ window.CanvasEngine = class CanvasEngine {
 
     // Dynamically expand workspace container min-width if page is wider
     if (pageData.width && pageData.width > 794) {
-      const containerW = Math.max(3600, pageData.width + 2800);
+      const containerW = Math.max(16000, pageData.width * 12 + 4000);
       if (containerW > this.containerWidth) {
         this.containerWidth = containerW;
         this.pagesListContainer.style.minWidth = `${containerW}px`;
