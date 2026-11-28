@@ -24,10 +24,13 @@ window.CanvasEngine = class CanvasEngine {
     this.lastMidY = undefined;
 
     // Laser pointer states
+    this.laserStrokes = [];
+    this.currentLaserStroke = null;
     this.laserPoints = [];
     this.laserState = 'idle';
     this.laserAlpha = 1.0;
     this.laserAnimId = null;
+    this.laserActiveView = null;
 
     // Lasso selection, resizing & rotation states
     this.lassoPolygon = [];
@@ -702,6 +705,7 @@ window.CanvasEngine = class CanvasEngine {
     this.activeLineStroke = null;
     this.activeLineEndpoints = null;
     this.isAdjustingLineEndpoint = null;
+    this.clearLaser();
     this.pageViews.forEach(v => this.clearLayer(v.uiCtx, v));
   }
 
@@ -1776,10 +1780,30 @@ window.CanvasEngine = class CanvasEngine {
       }
 
       if (window.ToolState.currentTool === 'laser') {
-        if (this.laserAnimId) cancelAnimationFrame(this.laserAnimId);
-        this.laserPoints = [pt];
+        if (this.laserAnimId) {
+          cancelAnimationFrame(this.laserAnimId);
+          this.laserAnimId = null;
+        }
+
+        // If drawn on a different page, clear old page's laser layer
+        if (this.laserActiveView && this.laserActiveView !== view) {
+          if (this.laserActiveView.uiCtx) {
+            this.clearLayer(this.laserActiveView.uiCtx, this.laserActiveView);
+          }
+          this.laserStrokes = [];
+        }
+        this.laserActiveView = view;
+
+        // If previously idle, start clean list; if still active or fading within time limit, KEEP existing strokes!
+        if (!this.laserStrokes || this.laserState === 'idle') {
+          this.laserStrokes = [];
+        }
+
         this.laserState = 'drawing';
         this.laserAlpha = 1.0;
+        this.currentLaserStroke = [pt];
+        this.laserStrokes.push(this.currentLaserStroke);
+        this.laserPoints = this.currentLaserStroke;
         this.renderLaserLine(view);
         return;
       }
@@ -1991,8 +2015,10 @@ window.CanvasEngine = class CanvasEngine {
       if (e.cancelable) e.preventDefault();
 
       if (window.ToolState.currentTool === 'laser') {
-        this.laserPoints.push(pt);
-        this.renderLaserLine(view);
+        if (this.currentLaserStroke) {
+          this.currentLaserStroke.push(pt);
+          this.renderLaserLine(view);
+        }
         return;
       }
 
@@ -2460,6 +2486,7 @@ window.CanvasEngine = class CanvasEngine {
       if (this.shapeHoldTimer) clearTimeout(this.shapeHoldTimer);
 
       if (window.ToolState.currentTool === 'laser') {
+        this.currentLaserStroke = null;
         this.startLaserFadeOut(view);
         return;
       }
@@ -2560,6 +2587,10 @@ window.CanvasEngine = class CanvasEngine {
       if (this.isEyedropperActive) {
         this._isEyedropperDown = false;
         this.stopEyedropper(false);
+      }
+      if (window.ToolState.currentTool === 'laser' && this.currentLaserStroke) {
+        this.currentLaserStroke = null;
+        this.startLaserFadeOut(view);
       }
       this.restorePreviousToolIfEraser();
       this.isDrawing = false;
@@ -4600,38 +4631,66 @@ window.CanvasEngine = class CanvasEngine {
 
 
   renderLaserLine(view) {
+    if (!view || !view.uiCtx) return;
     this.clearLayer(view.uiCtx, view);
-    if (this.laserPoints.length < 2) return;
+    if (!this.laserStrokes || this.laserStrokes.length === 0) return;
 
     const ctx = view.uiCtx;
+    const currentZoom = Math.max(0.1, this.zoom || 1.0);
+
+    // Screen-space constant thickness: line remains consistent on physical screen at any zoom level
+    const outerWidth = 5.0 / currentZoom;
+    const innerWidth = 2.0 / currentZoom;
+    const blurRadius = 10.0 / currentZoom;
+
     ctx.save();
 
+    // Outer neon glow and trail
     ctx.strokeStyle = `rgba(255, 45, 85, ${0.9 * this.laserAlpha})`;
     ctx.shadowColor = '#FF2D55';
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 5;
+    ctx.shadowBlur = blurRadius;
+    ctx.lineWidth = outerWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
     ctx.beginPath();
-    ctx.moveTo(this.laserPoints[0].x, this.laserPoints[0].y);
-    for (let i = 1; i < this.laserPoints.length; i++) {
-      ctx.lineTo(this.laserPoints[i].x, this.laserPoints[i].y);
+    for (const stroke of this.laserStrokes) {
+      if (!stroke || stroke.length === 0) continue;
+      ctx.moveTo(stroke[0].x, stroke[0].y);
+      if (stroke.length === 1) {
+        ctx.lineTo(stroke[0].x + 0.01, stroke[0].y);
+      } else {
+        for (let i = 1; i < stroke.length; i++) {
+          ctx.lineTo(stroke[i].x, stroke[i].y);
+        }
+      }
     }
     ctx.stroke();
 
+    // Inner crisp white core
     ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * this.laserAlpha})`;
     ctx.shadowBlur = 0;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = innerWidth;
     ctx.stroke();
 
     ctx.restore();
   }
 
   startLaserFadeOut(view) {
+    if (this.laserAnimId) {
+      cancelAnimationFrame(this.laserAnimId);
+      this.laserAnimId = null;
+    }
     this.laserState = 'fading';
-    let fadeDelay = 250;
+    let fadeDelay = 1200; // Hold for 1.2s before fading so multiple strokes can be written in time
 
     const fadeStep = () => {
+      // If user started writing again, exit this fade loop
+      if (this.laserState === 'drawing') {
+        this.laserAnimId = null;
+        return;
+      }
+
       if (fadeDelay > 0) {
         fadeDelay -= 16;
         this.laserAnimId = requestAnimationFrame(fadeStep);
@@ -4645,13 +4704,33 @@ window.CanvasEngine = class CanvasEngine {
         this.laserAnimId = requestAnimationFrame(fadeStep);
       } else {
         this.clearLayer(view.uiCtx, view);
+        this.laserStrokes = [];
         this.laserPoints = [];
+        this.currentLaserStroke = null;
         this.laserState = 'idle';
+        this.laserAlpha = 1.0;
         this.laserAnimId = null;
+        this.laserActiveView = null;
       }
     };
 
-    fadeStep();
+    this.laserAnimId = requestAnimationFrame(fadeStep);
+  }
+
+  clearLaser() {
+    if (this.laserAnimId) {
+      cancelAnimationFrame(this.laserAnimId);
+      this.laserAnimId = null;
+    }
+    if (this.laserActiveView && this.laserActiveView.uiCtx) {
+      this.clearLayer(this.laserActiveView.uiCtx, this.laserActiveView);
+    }
+    this.laserStrokes = [];
+    this.currentLaserStroke = null;
+    this.laserPoints = [];
+    this.laserState = 'idle';
+    this.laserAlpha = 1.0;
+    this.laserActiveView = null;
   }
 
   snapLineAngle(x1, y1, x2, y2) {
