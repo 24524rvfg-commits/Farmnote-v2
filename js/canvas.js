@@ -573,6 +573,10 @@ window.CanvasEngine = class CanvasEngine {
         const activeView = this.pageViews[this.activePageIndex || 0];
         if (activeView) this.renderLineEndpoints(activeView);
       }
+      if (this.selectionBox) {
+        const activeView = this.pageViews[this.activePageIndex || 0];
+        if (activeView) this.renderSelectionBoundingBox(activeView);
+      }
 
       const currentIdx = this.activePageIndex || 0;
       const pagesToUpgrade = [currentIdx];
@@ -2649,34 +2653,36 @@ window.CanvasEngine = class CanvasEngine {
     const localX = cx + dx * cos - dy * sin;
     const localY = cy + dx * sin + dy * cos;
 
-    const radius = 18;
+    const topOffset = 26 / currentZoom;
+    const btnSpacing = 30 / currentZoom;
+    const radius = 18 / currentZoom;
 
     // Crop Handle at Top Right (Orange Scissors ✂️) when exactly 1 image is selected
     if (this.selectedImages && this.selectedImages.length === 1 && (!this.selectedStrokes || !this.selectedStrokes.length) && (!this.selectedTextBoxes || !this.selectedTextBoxes.length)) {
-      const cropX = x + w - 60;
-      const cropY = y - 26;
-      if (Math.hypot(localX - cropX, localY - cropY) <= radius + 6) {
+      const cropX = x + w - (btnSpacing * 2);
+      const cropY = y - topOffset;
+      if (Math.hypot(localX - cropX, localY - cropY) <= radius + (6 / currentZoom)) {
         return 'crop';
       }
     }
 
     // Copy Handle at Top Right (Green Copy Icon 📋)
-    const copyX = x + w - 30;
-    const copyY = y - 26;
-    if (Math.hypot(localX - copyX, localY - copyY) <= radius + 6) {
+    const copyX = x + w - btnSpacing;
+    const copyY = y - topOffset;
+    if (Math.hypot(localX - copyX, localY - copyY) <= radius + (6 / currentZoom)) {
       return 'copy';
     }
 
     // Delete Handle at Top Right (Red Trash Can 🗑️)
     const delX = x + w;
-    const delY = y - 26;
-    if (Math.hypot(localX - delX, localY - delY) <= radius + 6) {
+    const delY = y - topOffset;
+    if (Math.hypot(localX - delX, localY - delY) <= radius + (6 / currentZoom)) {
       return 'delete';
     }
 
     // Rotation Handle at top center
     const rotX = x + w / 2;
-    const rotY = y - 26;
+    const rotY = y - topOffset;
     if (Math.hypot(localX - rotX, localY - rotY) <= radius) {
       return 'rotate';
     }
@@ -3722,10 +3728,11 @@ window.CanvasEngine = class CanvasEngine {
     if (this.lassoPolygon.length < 2) return;
 
     const ctx = view.uiCtx;
+    const currentZoom = Math.max(0.1, this.zoom || 1.0);
     ctx.save();
     ctx.strokeStyle = '#007AFF';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5 / currentZoom;
+    ctx.setLineDash([6 / currentZoom, 4 / currentZoom]);
     ctx.beginPath();
     ctx.moveTo(this.lassoPolygon[0].x, this.lassoPolygon[0].y);
     for (let i = 1; i < this.lassoPolygon.length; i++) {
@@ -3926,6 +3933,7 @@ window.CanvasEngine = class CanvasEngine {
     const { x, y, w, h } = box;
     const cx = x + w / 2;
     const cy = y + h / 2;
+    const currentZoom = Math.max(0.1, this.zoom || 1.0);
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -3940,13 +3948,15 @@ window.CanvasEngine = class CanvasEngine {
 
     // 2. Dashed rotated border
     ctx.strokeStyle = '#007AFF';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5 / currentZoom;
+    ctx.setLineDash([6 / currentZoom, 4 / currentZoom]);
     ctx.strokeRect(lx, ly, w, h);
 
     // 3. Stem line connecting top-center to rotation handle
+    const topOffset = 26 / currentZoom;
+    const btnSpacing = 30 / currentZoom;
     const rotX = 0;
-    const rotY = ly - 26;
+    const rotY = ly - topOffset;
 
     ctx.beginPath();
     ctx.moveTo(0, ly);
@@ -3957,9 +3967,9 @@ window.CanvasEngine = class CanvasEngine {
     ctx.setLineDash([]);
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = '#007AFF';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 / currentZoom;
 
-    const handleRadius = 5;
+    const handleRadius = 5 / currentZoom;
     const corners = [
       { cx: lx, cy: ly },
       { cx: lx + w, cy: ly },
@@ -3974,95 +3984,99 @@ window.CanvasEngine = class CanvasEngine {
       ctx.stroke();
     });
 
+    const btnRadius = 11 / currentZoom;
+    const btnBorder = 2 / currentZoom;
+    const iconWidth = 1.5 / currentZoom;
+
     // 5. Rotation Handle Circle with Rotation Arrow Icon 🔄
-    const rotRadius = 11;
     ctx.beginPath();
-    ctx.arc(rotX, rotY, rotRadius, 0, Math.PI * 2);
+    ctx.arc(rotX, rotY, btnRadius, 0, Math.PI * 2);
     ctx.fillStyle = '#007AFF';
     ctx.fill();
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = btnBorder;
     ctx.stroke();
 
     // Curved rotation arrow path
+    const arcR = 5.5 / currentZoom;
     ctx.beginPath();
-    ctx.arc(rotX, rotY, 5.5, -Math.PI * 0.75, Math.PI * 0.75, false);
+    ctx.arc(rotX, rotY, arcR, -Math.PI * 0.75, Math.PI * 0.75, false);
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.8 / currentZoom;
     ctx.stroke();
 
     // Arrow tip on arc end
     const tipAngle = -Math.PI * 0.75;
-    const tx = rotX + Math.cos(tipAngle) * 5.5;
-    const ty = rotY + Math.sin(tipAngle) * 5.5;
+    const tx = rotX + Math.cos(tipAngle) * arcR;
+    const ty = rotY + Math.sin(tipAngle) * arcR;
     ctx.beginPath();
-    ctx.moveTo(tx - 3, ty + 2);
+    ctx.moveTo(tx - (3 / currentZoom), ty + (2 / currentZoom));
     ctx.lineTo(tx, ty);
-    ctx.lineTo(tx + 2, ty - 3);
+    ctx.lineTo(tx + (2 / currentZoom), ty - (3 / currentZoom));
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.8 / currentZoom;
     ctx.stroke();
 
     // 5.5 Crop Button Handle (Orange Circle with Scissors Icon ✂️)
     if (isSingleImage) {
-      const cropX = lx + w - 60;
-      const cropY = ly - 26;
+      const cropX = lx + w - (btnSpacing * 2);
+      const cropY = ly - topOffset;
       ctx.beginPath();
-      ctx.arc(cropX, cropY, 11, 0, Math.PI * 2);
+      ctx.arc(cropX, cropY, btnRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FF9500';
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = btnBorder;
       ctx.stroke();
 
       // Scissors Icon ✂️
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.4 / currentZoom;
       ctx.beginPath();
-      ctx.arc(cropX - 3, cropY + 3, 2.5, 0, Math.PI * 2);
-      ctx.arc(cropX + 3, cropY + 3, 2.5, 0, Math.PI * 2);
-      ctx.moveTo(cropX - 2, cropY + 1); ctx.lineTo(cropX + 3, cropY - 4);
-      ctx.moveTo(cropX + 2, cropY + 1); ctx.lineTo(cropX - 3, cropY - 4);
+      ctx.arc(cropX - (3 / currentZoom), cropY + (3 / currentZoom), 2.5 / currentZoom, 0, Math.PI * 2);
+      ctx.arc(cropX + (3 / currentZoom), cropY + (3 / currentZoom), 2.5 / currentZoom, 0, Math.PI * 2);
+      ctx.moveTo(cropX - (2 / currentZoom), cropY + (1 / currentZoom)); ctx.lineTo(cropX + (3 / currentZoom), cropY - (4 / currentZoom));
+      ctx.moveTo(cropX + (2 / currentZoom), cropY + (1 / currentZoom)); ctx.lineTo(cropX - (3 / currentZoom), cropY - (4 / currentZoom));
       ctx.stroke();
     }
 
     // 6. Copy / Duplicate Button Handle (Green Circle with Copy Icon 📋)
-    const copyX = lx + w - 30;
-    const copyY = ly - 26;
+    const copyX = lx + w - btnSpacing;
+    const copyY = ly - topOffset;
     ctx.beginPath();
-    ctx.arc(copyX, copyY, 11, 0, Math.PI * 2);
+    ctx.arc(copyX, copyY, btnRadius, 0, Math.PI * 2);
     ctx.fillStyle = '#34C759';
     ctx.fill();
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = btnBorder;
     ctx.stroke();
 
     // Copy Icon 📋
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(copyX - 4, copyY - 2, 6, 7);
-    ctx.strokeRect(copyX - 1, copyY - 5, 6, 7);
+    ctx.lineWidth = iconWidth;
+    ctx.strokeRect(copyX - (4 / currentZoom), copyY - (2 / currentZoom), 6 / currentZoom, 7 / currentZoom);
+    ctx.strokeRect(copyX - (1 / currentZoom), copyY - (5 / currentZoom), 6 / currentZoom, 7 / currentZoom);
 
     // 7. Delete Button Handle (Red Circle with Trash Can Icon 🗑️)
     const delX = lx + w;
-    const delY = ly - 26;
+    const delY = ly - topOffset;
     ctx.beginPath();
-    ctx.arc(delX, delY, 11, 0, Math.PI * 2);
+    ctx.arc(delX, delY, btnRadius, 0, Math.PI * 2);
     ctx.fillStyle = '#FF3B30';
     ctx.fill();
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = btnBorder;
     ctx.stroke();
 
     // Trash Can Icon
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = iconWidth;
     ctx.beginPath();
-    ctx.moveTo(delX - 4, delY - 3); ctx.lineTo(delX + 4, delY - 3);
-    ctx.moveTo(delX - 2, delY - 3); ctx.lineTo(delX - 2, delY - 5); ctx.lineTo(delX + 2, delY - 5); ctx.lineTo(delX + 2, delY - 3);
-    ctx.moveTo(delX - 3.5, delY - 1); ctx.lineTo(delX - 2.5, delY + 4); ctx.lineTo(delX + 2.5, delY + 4); ctx.lineTo(delX + 3.5, delY - 1);
-    ctx.moveTo(delX - 1, delY + 1); ctx.lineTo(delX - 1, delY + 3);
-    ctx.moveTo(delX + 1, delY + 1); ctx.lineTo(delX + 1, delY + 3);
+    ctx.moveTo(delX - (4 / currentZoom), delY - (3 / currentZoom)); ctx.lineTo(delX + (4 / currentZoom), delY - (3 / currentZoom));
+    ctx.moveTo(delX - (2 / currentZoom), delY - (3 / currentZoom)); ctx.lineTo(delX - (2 / currentZoom), delY - (5 / currentZoom)); ctx.lineTo(delX + (2 / currentZoom), delY - (5 / currentZoom)); ctx.lineTo(delX + (2 / currentZoom), delY - (3 / currentZoom));
+    ctx.moveTo(delX - (3.5 / currentZoom), delY - (1 / currentZoom)); ctx.lineTo(delX - (2.5 / currentZoom), delY + (4 / currentZoom)); ctx.lineTo(delX + (2.5 / currentZoom), delY + (4 / currentZoom)); ctx.lineTo(delX + (3.5 / currentZoom), delY - (1 / currentZoom));
+    ctx.moveTo(delX - (1 / currentZoom), delY + (1 / currentZoom)); ctx.lineTo(delX - (1 / currentZoom), delY + (3 / currentZoom));
+    ctx.moveTo(delX + (1 / currentZoom), delY + (1 / currentZoom)); ctx.lineTo(delX + (1 / currentZoom), delY + (3 / currentZoom));
     ctx.stroke();
 
     ctx.restore();
