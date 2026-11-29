@@ -1473,8 +1473,12 @@ window.CanvasEngine = class CanvasEngine {
       }
 
       // Single finger on canvas → track for manual scrolling (only if Touch Drawing is disabled)
-      // Only start scroll tracking if pen is NOT currently drawing and not in eyedropper mode
-      if (!this.touchDrawingEnabled && e.touches.length === 1 && !this.isPinching && !this.isDrawing && !this.isEyedropperActive) {
+      // Only start scroll tracking if pen is NOT currently drawing and not in eyedropper mode or dismissing popovers
+      const isPopoverOpen = !!(
+        (document.getElementById('color-wheel-popover') && !document.getElementById('color-wheel-popover').classList.contains('hidden')) ||
+        (document.getElementById('tool-popover') && !document.getElementById('tool-popover').classList.contains('hidden'))
+      );
+      if (!this.touchDrawingEnabled && e.touches.length === 1 && !this.isPinching && !this.isDrawing && !this.isEyedropperActive && !isPopoverOpen) {
         this._touchScrollStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       }
     }, { passive: true });
@@ -1558,8 +1562,28 @@ window.CanvasEngine = class CanvasEngine {
         }
       }
 
-      const popover = document.getElementById('tool-popover');
-      if (popover) popover.classList.add('hidden');
+      // Dismiss popovers cleanly without drawing any dot or starting any stroke
+      const cwPopover = document.getElementById('color-wheel-popover');
+      const toolPopover = document.getElementById('tool-popover');
+      let dismissedPopover = false;
+
+      if (cwPopover && !cwPopover.classList.contains('hidden')) {
+        cwPopover.classList.add('hidden');
+        const cwBtn = document.getElementById('btn-custom-color');
+        if (cwBtn) cwBtn.classList.remove('active');
+        dismissedPopover = true;
+      }
+
+      if (toolPopover && !toolPopover.classList.contains('hidden')) {
+        toolPopover.classList.add('hidden');
+        dismissedPopover = true;
+      }
+
+      if (dismissedPopover) {
+        this._touchScrollStart = null;
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
 
       const pt = this.getCanvasCoords(e, view);
 

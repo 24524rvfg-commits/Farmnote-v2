@@ -1910,13 +1910,15 @@ window.EditorController = class EditorController {
       }
     });
 
-    // Close when clicking outside
-    document.addEventListener('click', (e) => {
-      if (!popover.contains(e.target) && e.target !== btn) {
+    // Close when tapping/clicking outside
+    const dismissColorWheel = (e) => {
+      if (!popover.classList.contains('hidden') && !popover.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
         popover.classList.add('hidden');
         btn.classList.remove('active');
       }
-    });
+    };
+    document.addEventListener('pointerdown', dismissColorWheel);
+    document.addEventListener('click', dismissColorWheel);
 
     // Initial draw (draw wheel without overwriting ToolState.color on page load)
     drawWheel();
