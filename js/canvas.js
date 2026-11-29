@@ -345,6 +345,23 @@ window.CanvasEngine = class CanvasEngine {
       if (view.bgCanvas) {
         try { pCtx.drawImage(view.bgCanvas, srcX, srcY, patchSize, patchSize, 0, 0, patchSize, patchSize); } catch (e) {}
       }
+      if (view.imageOverlays) {
+        const imgEls = view.imageOverlays.querySelectorAll('.image-item img, img');
+        imgEls.forEach(img => {
+          try {
+            const item = img.closest('.image-item') || img;
+            const left = parseFloat(item.style.left) || 0;
+            const top = parseFloat(item.style.top) || 0;
+            const w = parseFloat(item.style.width) || item.offsetWidth || 0;
+            const h = parseFloat(item.style.height) || item.offsetHeight || 0;
+            if (pt.x >= left && pt.x <= left + w && pt.y >= top && pt.y <= top + h) {
+              const ix = Math.floor(((pt.x - left) / w) * (img.naturalWidth || w));
+              const iy = Math.floor(((pt.y - top) / h) * (img.naturalHeight || h));
+              pCtx.drawImage(img, ix - half, iy - half, patchSize, patchSize, 0, 0, patchSize, patchSize);
+            }
+          } catch (e) {}
+        });
+      }
       if (view.strokeCanvas) {
         try { pCtx.drawImage(view.strokeCanvas, srcX, srcY, patchSize, patchSize, 0, 0, patchSize, patchSize); } catch (e) {}
       }
@@ -1515,7 +1532,7 @@ window.CanvasEngine = class CanvasEngine {
 
       // Single finger → manually scroll the viewport (only if Touch Drawing is disabled)
       // Guard: isDrawing=true means stylus is active — do NOT scroll while pen is drawing!
-      if (!this.touchDrawingEnabled && e.touches.length === 1 && this._touchScrollStart && !this.isPinching && !this.isDrawing) {
+      if (!this.touchDrawingEnabled && !this.isEyedropperActive && e.touches.length === 1 && this._touchScrollStart && !this.isPinching && !this.isDrawing) {
         const dx = this._touchScrollStart.x - e.touches[0].clientX;
         const dy = this._touchScrollStart.y - e.touches[0].clientY;
         this.viewport.scrollBy(dx, dy);
@@ -1753,7 +1770,9 @@ window.CanvasEngine = class CanvasEngine {
         if (e.cancelable) e.preventDefault();
         try { target.setPointerCapture(e.pointerId); } catch (err) {}
         this._isEyedropperDown = true;
-        this.renderLoupe(view, pt, e.clientX, e.clientY);
+        const activeView = this.findPageViewAtClientPoint(e.clientX, e.clientY) || view;
+        const targetPt = this.getCanvasCoords(e, activeView);
+        this.renderLoupe(activeView, targetPt, e.clientX, e.clientY);
         return;
       }
 
@@ -1948,7 +1967,9 @@ window.CanvasEngine = class CanvasEngine {
 
       if (this.isEyedropperActive) {
         if (e.cancelable) e.preventDefault();
-        this.renderLoupe(view, pt, e.clientX, e.clientY);
+        const activeView = this.findPageViewAtClientPoint(e.clientX, e.clientY) || view;
+        const targetPt = this.getCanvasCoords(e, activeView);
+        this.renderLoupe(activeView, targetPt, e.clientX, e.clientY);
         return;
       }
 
@@ -2238,7 +2259,9 @@ window.CanvasEngine = class CanvasEngine {
         if (e.cancelable) e.preventDefault();
         try { target.releasePointerCapture(e.pointerId); } catch (err) {}
         this._isEyedropperDown = false;
-        const sample = this.sampleColorAtPoint(view, pt);
+        const activeView = this.findPageViewAtClientPoint(e.clientX, e.clientY) || view;
+        const targetPt = this.getCanvasCoords(e, activeView);
+        const sample = this.sampleColorAtPoint(activeView, targetPt);
         this.completeEyedropper(sample.hex);
         return;
       }

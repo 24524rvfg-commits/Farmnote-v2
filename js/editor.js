@@ -1039,6 +1039,9 @@ window.EditorController = class EditorController {
 
         if (this.canvasEngine) {
           this.canvasEngine.clearSelection();
+          if (this.canvasEngine.isEyedropperActive) {
+            this.canvasEngine.stopEyedropper(false);
+          }
         }
 
         document.querySelectorAll('#main-toolbar .tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
@@ -1058,6 +1061,9 @@ window.EditorController = class EditorController {
 
     window.selectTool = (tool) => {
       if (!tool || tool === 'image') return;
+      if (this.canvasEngine && this.canvasEngine.isEyedropperActive) {
+        this.canvasEngine.stopEyedropper(false);
+      }
       window.ToolState.currentTool = tool;
       try { localStorage.setItem('farmnotes_last_tool', tool); } catch (e) {}
       document.querySelectorAll('#main-toolbar .tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
@@ -2198,6 +2204,14 @@ window.EditorController = class EditorController {
     const quickBtn = document.getElementById('btn-quick-eyedropper');
     const cwDropperBtn = document.getElementById('cw-eyedropper-btn');
 
+    // If already active, toggle off
+    if (this.canvasEngine && this.canvasEngine.isEyedropperActive) {
+      this.canvasEngine.stopEyedropper(false);
+      if (quickBtn) quickBtn.classList.remove('active');
+      if (cwDropperBtn) cwDropperBtn.classList.remove('active');
+      return;
+    }
+
     // Close color wheel popover if open so it doesn't obstruct view
     const cwPopover = document.getElementById('color-wheel-popover');
     if (cwPopover && !cwPopover.classList.contains('hidden')) {
@@ -2206,31 +2220,13 @@ window.EditorController = class EditorController {
       if (cwBtn) cwBtn.classList.remove('active');
     }
 
-    // Try Chromium Native EyeDropper API first if supported
-    if (window.EyeDropper) {
-      try {
-        const dropper = new window.EyeDropper();
-        const res = await dropper.open();
-        if (res && res.sRGBHex) {
-          this.applySampledColor(res.sRGBHex);
-          return;
-        }
-      } catch (err) {
-        // If canceled by user (AbortError or Escape), do nothing
-        if (err.name === 'AbortError' || (err.message && err.message.toLowerCase().includes('cancel'))) {
-          return;
-        }
-        // If unexpected error, fall through to canvas eyedropper below
-      }
-    }
-
-    // In-App Canvas Loupe Eyedropper (iOS / Safari / Firefox / Stylus / Touch)
+    // In-App Canvas Loupe Eyedropper (Stylus drag-and-lift / Touch / Mouse)
     if (this.canvasEngine) {
       if (quickBtn) quickBtn.classList.add('active');
       if (cwDropperBtn) cwDropperBtn.classList.add('active');
 
       if (window.CustomDialog && window.CustomDialog.toast) {
-        window.CustomDialog.toast('โหมดดูดสี: แตะหรือลากบนเอกสารเพื่อเลือกสี (กด Esc เพื่อยกเลิก)', 2400);
+        window.CustomDialog.toast('โหมดดูดสี: จิ้มปากกาแล้วลากเพื่อดูดสี ยกปากกาเพื่อเลือกสี (กด Esc เพื่อยกเลิก)', 2400);
       }
 
       this.canvasEngine.startEyedropper(
