@@ -2627,8 +2627,9 @@ window.CanvasEngine = class CanvasEngine {
 
 
   hitTestSelectionHandles(pt) {
+    const currentZoom = Math.max(0.1, this.zoom || 1.0);
+
     if (this.activeLineEndpoints) {
-      const currentZoom = Math.max(0.1, this.zoom || 1.0);
       const lineRadius = 22 / currentZoom; // ~22 screen pixels touch area
       if (Math.hypot(pt.x - this.activeLineEndpoints.p1.x, pt.y - this.activeLineEndpoints.p1.y) <= lineRadius) {
         return 'line-p1';
