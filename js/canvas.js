@@ -4682,24 +4682,28 @@ window.CanvasEngine = class CanvasEngine {
       this.laserAnimId = null;
     }
     this.laserState = 'fading';
-    let fadeDelay = 700; // Hold for 700ms before fading so multiple strokes can be written in time
 
-    const fadeStep = () => {
-      // If user started writing again, exit this fade loop
+    const startTime = performance.now();
+    const holdDuration = 300;   // Hold solid for 300ms
+    const totalDuration = 700;  // Fully gone at exactly 700ms
+    const fadeDuration = totalDuration - holdDuration; // 400ms fade duration
+
+    const fadeStep = (now) => {
+      // If user resumed writing, exit fade loop immediately
       if (this.laserState === 'drawing') {
         this.laserAnimId = null;
         return;
       }
 
-      if (fadeDelay > 0) {
-        fadeDelay -= 16;
+      const currentTime = (typeof now === 'number' && now > 0) ? now : performance.now();
+      const elapsed = currentTime - startTime;
+
+      if (elapsed < holdDuration) {
+        this.laserAlpha = 1.0;
         this.laserAnimId = requestAnimationFrame(fadeStep);
-        return;
-      }
-
-      this.laserAlpha -= 0.035;
-
-      if (this.laserAlpha > 0) {
+      } else if (elapsed < totalDuration) {
+        const progress = (elapsed - holdDuration) / fadeDuration;
+        this.laserAlpha = Math.max(0, 1.0 - progress);
         this.renderLaserLine(view);
         this.laserAnimId = requestAnimationFrame(fadeStep);
       } else {
