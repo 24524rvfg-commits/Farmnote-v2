@@ -4684,8 +4684,8 @@ window.CanvasEngine = class CanvasEngine {
     this.laserState = 'fading';
 
     const startTime = performance.now();
-    const holdDuration = 300;   // Hold solid for 300ms
-    const totalDuration = 700;  // Fully gone at exactly 700ms
+    const holdDuration = 400;   // Hold solid for 400ms (0 - 400ms)
+    const totalDuration = 800;  // Fully gone at exactly 800ms (400ms - 800ms fade)
     const fadeDuration = totalDuration - holdDuration; // 400ms fade duration
 
     const fadeStep = (now) => {
