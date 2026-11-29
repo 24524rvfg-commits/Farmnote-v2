@@ -569,6 +569,11 @@ window.CanvasEngine = class CanvasEngine {
       // Cap DPR safely to prevent GPU texture overflow (max 2.75x)
       const targetDpr = Math.min(2.75, Math.max(1.5, Math.round(deviceDpr * Math.max(1.0, currentZoom) * 100) / 100));
 
+      if (this.activeLineEndpoints && this.activeLineStroke) {
+        const activeView = this.pageViews[this.activePageIndex || 0];
+        if (activeView) this.renderLineEndpoints(activeView);
+      }
+
       const currentIdx = this.activePageIndex || 0;
       const pagesToUpgrade = [currentIdx];
       if (currentIdx + 1 < this.pageViews.length) pagesToUpgrade.push(currentIdx + 1);
@@ -2619,7 +2624,8 @@ window.CanvasEngine = class CanvasEngine {
 
   hitTestSelectionHandles(pt) {
     if (this.activeLineEndpoints) {
-      const lineRadius = 30; // Generous 30px touch area for line endpoint handles 🔵
+      const currentZoom = Math.max(0.1, this.zoom || 1.0);
+      const lineRadius = 22 / currentZoom; // ~22 screen pixels touch area
       if (Math.hypot(pt.x - this.activeLineEndpoints.p1.x, pt.y - this.activeLineEndpoints.p1.y) <= lineRadius) {
         return 'line-p1';
       }
@@ -4603,6 +4609,12 @@ window.CanvasEngine = class CanvasEngine {
     this.clearLayer(view.uiCtx, view);
     const ctx = view.uiCtx;
     const { p1, p2 } = this.activeLineEndpoints;
+    const currentZoom = Math.max(0.1, this.zoom || 1.0);
+
+    // Screen-space constant handle size: stays compact and precise at any zoom level
+    const outerRadius = 7.0 / currentZoom;
+    const innerRadius = 2.2 / currentZoom;
+    const strokeWidth = 1.8 / currentZoom;
 
     ctx.save();
 
@@ -4610,15 +4622,15 @@ window.CanvasEngine = class CanvasEngine {
     [p1, p2].forEach(p => {
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, outerRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#007AFF';
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = strokeWidth;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, innerRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
     });
