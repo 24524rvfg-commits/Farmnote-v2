@@ -795,6 +795,45 @@
         }
 
         const blob = await res.blob();
+        const headerSample = await blob.slice(0, 512).text().catch(() => '');
+        const isHtmlFile = (blob.type && blob.type.includes('html')) ||
+          /\.(html|htm)$/i.test(fileName || '') ||
+          /^\s*(<!doctype\s+html|<html[\s>])/i.test(headerSample);
+
+        if (isHtmlFile) {
+          const htmlText = await blob.text();
+          const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          const rawTitle = titleMatch ? titleMatch[1].trim() : '';
+          const cleanHtmlName = rawTitle || (fileName ? fileName.replace(/\.(html|htm)$/i, '') : '') || `Drive_HTML_${Date.now()}`;
+          const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          const htmlAssetId = `asset-${id}-html`;
+
+          await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+          const nb = {
+            id,
+            title: cleanHtmlName,
+            template: 'html',
+            htmlAssetId,
+            coverColor: '#4F46E5',
+            coverIcon: 'fa-code',
+            groupId: null,
+            pageCount: 1,
+            pages: [{ id: 'p-1', template: 'html', strokes: [] }],
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          };
+          await window.Storage.saveNotebook(nb);
+
+          this.close();
+          if (this.app && typeof this.app.openNotebook === 'function') {
+            this.app.openNotebook(nb.id);
+          }
+          if (window.CustomDialog && window.CustomDialog.toast) {
+            window.CustomDialog.toast(`นำเข้า HTML "${cleanHtmlName}" สำเร็จเรียบร้อย!`, 3000);
+          }
+          return;
+        }
+
         const cleanName = fileName || `Classroom_${Date.now()}.pdf`;
 
         // Create File object compatible with PDFEngine.importPDF
@@ -972,15 +1011,16 @@
         const currentFolder = this.driveFolderStack[this.driveFolderStack.length - 1] || { id: 'root', name: 'ไดรฟ์ของฉัน' };
 
         let q = '';
+        const typeFilter = `(mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf' or mimeType = 'text/html' or mimeType = 'application/xhtml+xml' or name contains '.html' or name contains '.htm')`;
         if (searchQuery) {
           const safeQ = searchQuery.replace(/'/g, "\\'");
-          q = `trashed = false and (name contains '${safeQ}') and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
+          q = `trashed = false and (name contains '${safeQ}') and ${typeFilter}`;
         } else if (currentFolder.id === 'shared-with-me') {
-          q = `sharedWithMe = true and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
+          q = `sharedWithMe = true and trashed = false and ${typeFilter}`;
         } else if (currentFolder.id === 'starred') {
-          q = `starred = true and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
+          q = `starred = true and trashed = false and ${typeFilter}`;
         } else {
-          q = `'${currentFolder.id}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf')`;
+          q = `'${currentFolder.id}' in parents and trashed = false and ${typeFilter}`;
         }
 
         const url = new URL('https://www.googleapis.com/drive/v3/files');
@@ -1015,13 +1055,18 @@
         const data = await res.json();
         const items = data.files || [];
 
-        // Partition folders and PDF files
+        // Partition folders and PDF/HTML files
         const folders = [];
         const pdfFiles = [];
         items.forEach(item => {
           if (item.mimeType === 'application/vnd.google-apps.folder') {
             folders.push(item);
-          } else if (item.mimeType === 'application/pdf') {
+          } else if (
+            item.mimeType === 'application/pdf' ||
+            item.mimeType === 'text/html' ||
+            item.mimeType === 'application/xhtml+xml' ||
+            /\.(html|htm)$/i.test(item.name || '')
+          ) {
             pdfFiles.push(item);
           }
         });
@@ -1119,31 +1164,35 @@
       if (pdfFiles.length > 0) {
         html += `
           <div class="cr-drive-section-title">
-            <i class="fa-solid fa-file-pdf"></i> เอกสาร PDF (${pdfFiles.length})
+            <i class="fa-solid fa-file-lines"></i> เอกสาร PDF / HTML (${pdfFiles.length})
           </div>
           <div class="cr-drive-grid">
         `;
         pdfFiles.forEach(file => {
-          const sizeStr = file.size ? this.formatFileSize(file.size) : 'PDF';
+          const isHtml = file.mimeType === 'text/html' || file.mimeType === 'application/xhtml+xml' || /\.(html|htm)$/i.test(file.name || '');
+          const sizeStr = file.size ? this.formatFileSize(file.size) : (isHtml ? 'HTML' : 'PDF');
           const dateStr = file.modifiedTime ? this.formatDate(file.modifiedTime) : '';
+          const iconHtml = isHtml
+            ? '<i class="fa-solid fa-code" style="color:#6366F1;"></i>'
+            : '<i class="fa-solid fa-file-pdf"></i>';
 
           html += `
             <div class="cr-drive-file-card">
               <div class="cr-drive-file-top">
-                <div class="cr-drive-file-icon">
-                  <i class="fa-solid fa-file-pdf"></i>
+                <div class="cr-drive-file-icon" ${isHtml ? 'style="background:rgba(99,102,241,0.14);"' : ''}>
+                  ${iconHtml}
                 </div>
                 <div class="cr-drive-file-details">
                   <h4 class="cr-drive-file-name" title="${this.escapeHtml(file.name)}">${this.escapeHtml(file.name)}</h4>
                   <div class="cr-drive-file-meta">
-                    <span>${sizeStr}</span>
+                    <span>${isHtml ? 'HTML' : 'PDF'} • ${sizeStr}</span>
                     ${dateStr ? `<span>•</span><span>${dateStr}</span>` : ''}
                   </div>
                 </div>
               </div>
               <div class="cr-drive-file-actions">
                 <button class="btn-drive-import cr-import-drive-file-btn" data-file-id="${file.id}" data-file-name="${this.escapeHtml(file.name)}">
-                  <i class="fa-solid fa-file-import"></i> นำเข้าเป็นสมุด
+                  <i class="fa-solid fa-file-import"></i> ${isHtml ? 'นำเข้า HTML' : 'นำเข้าเป็นสมุด'}
                 </button>
               </div>
             </div>
@@ -1217,7 +1266,19 @@
       }
 
       const btn = document.getElementById('btn-cr-import-by-link');
-      await this.importDrivePdf(fileId, 'Classroom_Sheet.pdf', btn);
+      let resolvedName = 'Classroom_Sheet.pdf';
+      if (this.accessToken) {
+        try {
+          const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,mimeType`, {
+            headers: { Authorization: `Bearer ${this.accessToken}` }
+          });
+          if (metaRes.ok) {
+            const meta = await metaRes.json();
+            if (meta && meta.name) resolvedName = meta.name;
+          }
+        } catch (e) {}
+      }
+      await this.importDrivePdf(fileId, resolvedName, btn);
     }
 
     showToast(msg, duration = 2500) {
