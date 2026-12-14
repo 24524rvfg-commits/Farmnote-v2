@@ -4369,13 +4369,71 @@ window.EditorController = class EditorController {
       dragHandle.addEventListener('pointercancel', endDrag);
     }
 
-    // Calculator State
-    let expr = '0';
+    // Calculator State (Photomath-style AST + Cursor)
+    const previewEl = document.getElementById('calc-live-preview');
+    const btnCalcLeft = document.getElementById('btn-calc-left');
+    const btnCalcRight = document.getElementById('btn-calc-right');
+
+    let rootNodes = [];
+    let cursorStack = [{ node: null, field: null, list: rootNodes, index: 0 }];
     let lastAns = 0;
     let isDegMode = true; // DEG (true) vs RAD (false)
     let isShiftActive = false;
     let isSciMode = false;
     let isEvaluated = false;
+
+    const getCur = () => cursorStack[cursorStack.length - 1];
+
+    const resetAst = (nodes = []) => {
+      rootNodes = nodes;
+      cursorStack = [{ node: null, field: null, list: rootNodes, index: rootNodes.length }];
+    };
+
+    const setAstFromString = (str) => {
+      const s = String(str ?? '0');
+      if (s === '0' || s === '') {
+        resetAst([]);
+        return;
+      }
+      const nodes = [];
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === '-') nodes.push({ type: 'char', value: '−' });
+        else if (ch === '*') nodes.push({ type: 'char', value: '×' });
+        else if (ch === '/') nodes.push({ type: 'char', value: '÷' });
+        else nodes.push({ type: 'char', value: ch });
+      }
+      resetAst(nodes);
+    };
+
+    const serializeNodes = (nodes) => {
+      if (!nodes || !nodes.length) return '';
+      return nodes.map(n => {
+        if (n.type === 'char') return n.value;
+        if (n.type === 'sup') return `^(${serializeNodes(n.exp)})`;
+        if (n.type === 'sqrt') return `sqrt(${serializeNodes(n.body)})`;
+        if (n.type === 'yroot') return `(${serializeNodes(n.deg)}) yroot (${serializeNodes(n.body)})`;
+        if (n.type === 'fn') return `${n.name}(${serializeNodes(n.body)})`;
+        if (n.type === 'paren') return `(${serializeNodes(n.body)})`;
+        return '';
+      }).join('');
+    };
+
+    const serializePretty = (nodes) => {
+      if (!nodes || !nodes.length) return '';
+      return nodes.map(n => {
+        if (n.type === 'char') return n.value;
+        if (n.type === 'sup') {
+          const inner = serializePretty(n.exp);
+          return `^(${inner})`;
+        }
+        if (n.type === 'sqrt') return `sqrt(${serializePretty(n.body)})`;
+        if (n.type === 'yroot') return `${serializePretty(n.deg) || 'y'} yroot ${serializePretty(n.body)}`;
+        if (n.type === 'fn') return `${n.name}(${serializePretty(n.body)})`;
+        if (n.type === 'paren') return `(${serializePretty(n.body)})`;
+        return '';
+      }).join('');
+    };
 
     const formatSci = (valStr) => {
       let num = typeof valStr === 'number' ? valStr : parseFloat(valStr);
@@ -4398,6 +4456,7 @@ window.EditorController = class EditorController {
         btnDeg.innerText = isDegMode ? 'DEG' : 'RAD';
         if (modeIndicator) modeIndicator.innerText = isDegMode ? 'DEG' : 'RAD';
         if (typeof playFeedback === 'function') playFeedback('toggle');
+        updateDisplay();
       });
     }
 
@@ -4433,63 +4492,159 @@ window.EditorController = class EditorController {
       });
     }
 
+    let renderListRegistry = [];
+
+    const renderNodeList = (list, stackPrefix, showCursor) => {
+      const cur = getCur();
+      const lid = renderListRegistry.length;
+      renderListRegistry.push({ list, stackPrefix });
+
+      const isActiveList = showCursor && cur.list === list;
+      let html = '';
+
+      if (list.length === 0) {
+        if (stackPrefix.length === 1) {
+          html += `<span class="calc-slot-val" data-lid="${lid}" data-idx="0">0</span>`;
+          if (isActiveList) html += `<span class="calc-cursor"></span>`;
+          return html;
+        }
+        return `<span class="calc-slot-box${isActiveList ? ' active' : ''}" data-lid="${lid}" data-idx="0">${isActiveList ? '<span class="calc-cursor"></span>' : ''}</span>`;
+      }
+
+      for (let i = 0; i <= list.length; i++) {
+        if (isActiveList && cur.index === i) {
+          html += `<span class="calc-cursor"></span>`;
+        }
+        if (i === list.length) break;
+        const n = list[i];
+        const nextIdx = i + 1;
+
+        if (n.type === 'char') {
+          const disp = n.value === '*' ? '×' : (n.value === '/' ? '÷' : n.value);
+          html += `<span class="calc-tok" data-lid="${lid}" data-idx="${nextIdx}">${disp}</span>`;
+        } else if (n.type === 'sup') {
+          const subStack = [...stackPrefix, { node: n, field: 'exp', list: n.exp, index: 0 }];
+          html += `<sup data-lid="${lid}" data-idx="${nextIdx}">${renderNodeList(n.exp, subStack, showCursor)}</sup>`;
+        } else if (n.type === 'sqrt') {
+          const subStack = [...stackPrefix, { node: n, field: 'body', list: n.body, index: 0 }];
+          const hasSup = n.body.some(c => c.type === 'sup');
+          const bodyCls = hasSup ? 'calc-root-body has-exp' : 'calc-root-body';
+          html += `<span class="calc-root-wrap" data-lid="${lid}" data-idx="${nextIdx}"><span class="calc-root-sym">√</span><span class="${bodyCls}">${renderNodeList(n.body, subStack, showCursor)}</span></span>`;
+        } else if (n.type === 'yroot') {
+          const degStack = [...stackPrefix, { node: n, field: 'deg', list: n.deg, index: 0 }];
+          const bodyStack = [...stackPrefix, { node: n, field: 'body', list: n.body, index: 0 }];
+          const hasSup = n.body.some(c => c.type === 'sup');
+          const bodyCls = hasSup ? 'calc-root-body has-exp' : 'calc-root-body';
+          html += `<span class="calc-root-wrap" data-lid="${lid}" data-idx="${nextIdx}"><sup>${renderNodeList(n.deg, degStack, showCursor)}</sup><span class="calc-root-sym">√</span><span class="${bodyCls}">${renderNodeList(n.body, bodyStack, showCursor)}</span></span>`;
+        } else if (n.type === 'fn') {
+          const subStack = [...stackPrefix, { node: n, field: 'body', list: n.body, index: 0 }];
+          if (n.name === 'cbrt') {
+            const hasSup = n.body.some(c => c.type === 'sup');
+            const bodyCls = hasSup ? 'calc-root-body has-exp' : 'calc-root-body';
+            html += `<span class="calc-root-wrap" data-lid="${lid}" data-idx="${nextIdx}"><span class="calc-root-sym">∛</span><span class="${bodyCls}">${renderNodeList(n.body, subStack, showCursor)}</span></span>`;
+          } else {
+            const labelMap = { asin: 'sin<sup>-1</sup>', acos: 'cos<sup>-1</sup>', atan: 'tan<sup>-1</sup>' };
+            const label = labelMap[n.name] || n.name;
+            html += `<span class="calc-fn-wrap" data-lid="${lid}" data-idx="${nextIdx}">${label}(${renderNodeList(n.body, subStack, showCursor)})</span>`;
+          }
+        } else if (n.type === 'paren') {
+          const subStack = [...stackPrefix, { node: n, field: 'body', list: n.body, index: 0 }];
+          html += `<span class="calc-paren-wrap" data-lid="${lid}" data-idx="${nextIdx}">(${renderNodeList(n.body, subStack, showCursor)})</span>`;
+        }
+      }
+      return html;
+    };
+
     const formatExprForDisplay = (str) => {
       if (!str) return '0';
       let html = String(str);
-
-      // Convert yroot e.g. "4 yroot 16" -> "<sup>4</sup>√<span class="calc-root-body">16</span>"
       html = html.replace(/(\d+|\([^\)]+\)|ANS)\s*yroot\s*(\d+(\.\d+)?|\([^\)]+\))/g, (match, p1, p2) => {
         let clean1 = p1.startsWith('(') && p1.endsWith(')') ? p1.slice(1, -1) : p1;
         return `<span class="calc-root-wrap"><sup>${clean1}</sup><span class="calc-root-sym">√</span><span class="calc-root-body">${p2}</span></span>`;
       });
-      html = html.replace(/(\d+|\([^\)]+\)|ANS)\s*yroot\s*/g, (match, p1) => {
-        let clean1 = p1.startsWith('(') && p1.endsWith(')') ? p1.slice(1, -1) : p1;
-        return `<sup>${clean1}</sup>√`;
-      });
-      html = html.replace(/\byroot\s*(\d+(\.\d+)?|\([^\)]+\))/g, (match, p1) => {
-        return `<span class="calc-root-wrap"><sup>y</sup><span class="calc-root-sym">√</span><span class="calc-root-body">${p1}</span></span>`;
-      });
-      html = html.replace(/\byroot\s*/g, '<sup>y</sup>√');
-
-      // Convert ^(expr) or ^digits or ^symbol to <sup>expr</sup>
       html = html.replace(/\^(\([^\)]+\)|[−-]?\d+(\.\d+)?|[−-]?(?:π|e|ANS|[a-zA-Z]+))/g, (match, p1) => {
         let clean = p1.startsWith('(') && p1.endsWith(')') ? p1.slice(1, -1) : p1;
         return `<sup>${clean}</sup>`;
       });
-
       html = html.replace(/\basin\(/g, 'sin<sup>-1</sup>(');
       html = html.replace(/\bacos\(/g, 'cos<sup>-1</sup>(');
       html = html.replace(/\batan\(/g, 'tan<sup>-1</sup>(');
-
-      // Format sqrt with continuous overline bar
       html = html.replace(/\bsqrt\(([^)]*)\)?/g, (match, p1) => {
         if (!p1) return '√';
         const hasSup = p1.includes('<sup>');
         const bodyCls = hasSup ? 'calc-root-body has-exp' : 'calc-root-body';
         return `<span class="calc-root-wrap"><span class="calc-root-sym">√</span><span class="${bodyCls}">${p1}</span></span>`;
       });
-      html = html.replace(/\bsqrt\(/g, '√');
-
-      // Format cbrt with continuous overline bar
       html = html.replace(/\bcbrt\(([^)]*)\)?/g, (match, p1) => {
         if (!p1) return '∛';
         const hasSup = p1.includes('<sup>');
         const bodyCls = hasSup ? 'calc-root-body has-exp' : 'calc-root-body';
         return `<span class="calc-root-wrap"><span class="calc-root-sym">∛</span><span class="${bodyCls}">${p1}</span></span>`;
       });
-      html = html.replace(/\bcbrt\(/g, '∛');
-
       return html;
     };
 
-    const updateDisplay = (historyText = '') => {
-      inputEl.innerHTML = formatExprForDisplay(expr);
-      historyEl.innerHTML = formatExprForDisplay(historyText);
+    let lastHistoryText = '';
+
+    const updateLivePreview = () => {
+      if (!previewEl) return;
+      if (isEvaluated || rootNodes.length === 0) {
+        previewEl.textContent = '';
+        previewEl.classList.remove('is-error');
+        return;
+      }
+      const raw = serializeNodes(rootNodes).trim();
+      if (!raw) {
+        previewEl.textContent = '';
+        return;
+      }
+      if (raw.includes('x') || raw.includes('=')) {
+        const sol = solveSingleEquation(raw);
+        if (sol.success) {
+          previewEl.textContent = `→ ${sol.shortAnswer}`;
+          previewEl.classList.remove('is-error');
+        } else {
+          previewEl.textContent = '';
+        }
+        return;
+      }
+      // Show live answer if expression has at least one op/fn/const or non-trivial node
+      const hasOpOrFn = rootNodes.some(n => n.type !== 'char' || !/[\d.]/.test(n.value));
+      if (!hasOpOrFn) {
+        previewEl.textContent = '';
+        return;
+      }
+      const res = evaluateExpression(raw);
+      if (res === 'Error') {
+        previewEl.textContent = '';
+        previewEl.classList.add('is-error');
+      } else {
+        const disp = isSciMode && typeof res === 'number' ? formatSci(res) : String(res);
+        previewEl.textContent = `= ${disp}`;
+        previewEl.classList.remove('is-error');
+      }
     };
 
-    const evaluateExpression = () => {
-      if (!expr || expr === 'Error') return '0';
-      let s = expr.trim();
+    const updateDisplay = (historyText) => {
+      if (historyText !== undefined) lastHistoryText = historyText;
+      renderListRegistry = [];
+      const rootPrefix = [{ node: null, field: null, list: rootNodes, index: 0 }];
+      inputEl.innerHTML = renderNodeList(rootNodes, rootPrefix, !isEvaluated);
+      historyEl.innerHTML = formatExprForDisplay(lastHistoryText);
+      updateLivePreview();
+      // Keep cursor scrolled into view if long
+      requestAnimationFrame(() => {
+        const curEl = inputEl.querySelector('.calc-cursor');
+        if (curEl && typeof curEl.scrollIntoView === 'function') {
+          curEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      });
+    };
+
+    const evaluateExpression = (exprOverride) => {
+      const rawExpr = exprOverride !== undefined ? exprOverride : serializeNodes(rootNodes);
+      if (!rawExpr || rawExpr === 'Error') return '0';
+      let s = rawExpr.trim();
 
       // 1. Remove trailing operators if present e.g. "5 + " -> "5"
       s = s.replace(/[\+\−\-\×\*\÷\/\^]+$/, '').trim();
@@ -4752,6 +4907,152 @@ window.EditorController = class EditorController {
       }
     };
 
+    const insertNodesAtCursor = (nodesToInsert, enterNode, enterField) => {
+      const cur = getCur();
+      cur.list.splice(cur.index, 0, ...nodesToInsert);
+      if (enterNode && enterField) {
+        const nodeIdx = cur.index + nodesToInsert.indexOf(enterNode);
+        cur.index = nodeIdx;
+        cursorStack.push({
+          node: enterNode,
+          field: enterField,
+          list: enterNode[enterField],
+          index: 0
+        });
+      } else {
+        cur.index += nodesToInsert.length;
+      }
+    };
+
+    const moveCursorLeft = () => {
+      if (isEvaluated) {
+        isEvaluated = false;
+      }
+      const cur = getCur();
+      if (cur.index > 0) {
+        const prev = cur.list[cur.index - 1];
+        if (prev.type === 'char') {
+          cur.index--;
+        } else if (prev.type === 'yroot') {
+          cur.index--;
+          cursorStack.push({ node: prev, field: 'body', list: prev.body, index: prev.body.length });
+        } else {
+          const field = prev.type === 'sup' ? 'exp' : 'body';
+          cur.index--;
+          cursorStack.push({ node: prev, field, list: prev[field], index: prev[field].length });
+        }
+      } else if (cursorStack.length > 1) {
+        if (cur.node && cur.node.type === 'yroot' && cur.field === 'body') {
+          cur.field = 'deg';
+          cur.list = cur.node.deg;
+          cur.index = cur.node.deg.length;
+        } else {
+          cursorStack.pop();
+        }
+      }
+      updateDisplay();
+    };
+
+    const moveCursorRight = () => {
+      if (isEvaluated) {
+        isEvaluated = false;
+      }
+      const cur = getCur();
+      if (cur.index < cur.list.length) {
+        const next = cur.list[cur.index];
+        if (next.type === 'char') {
+          cur.index++;
+        } else if (next.type === 'yroot') {
+          cursorStack.push({ node: next, field: 'deg', list: next.deg, index: 0 });
+        } else {
+          const field = next.type === 'sup' ? 'exp' : 'body';
+          cursorStack.push({ node: next, field, list: next[field], index: 0 });
+        }
+      } else if (cursorStack.length > 1) {
+        if (cur.node && cur.node.type === 'yroot' && cur.field === 'deg') {
+          cur.field = 'body';
+          cur.list = cur.node.body;
+          cur.index = 0;
+        } else {
+          cursorStack.pop();
+          const parent = getCur();
+          parent.index = Math.min(parent.list.length, parent.index + 1);
+        }
+      }
+      updateDisplay();
+    };
+
+    const backspaceAtCursor = () => {
+      if (isEvaluated) {
+        isEvaluated = false;
+      }
+      const cur = getCur();
+      if (cur.index > 0) {
+        const prev = cur.list[cur.index - 1];
+        if (prev.type === 'char') {
+          cur.list.splice(cur.index - 1, 1);
+          cur.index--;
+        } else if (prev.type === 'yroot') {
+          if (prev.body.length === 0 && prev.deg.length === 0) {
+            cur.list.splice(cur.index - 1, 1);
+            cur.index--;
+          } else {
+            cur.index--;
+            const field = prev.body.length > 0 ? 'body' : 'deg';
+            cursorStack.push({ node: prev, field, list: prev[field], index: prev[field].length });
+          }
+        } else {
+          const field = prev.type === 'sup' ? 'exp' : 'body';
+          if (prev[field].length === 0) {
+            cur.list.splice(cur.index - 1, 1);
+            cur.index--;
+          } else {
+            cur.index--;
+            cursorStack.push({ node: prev, field, list: prev[field], index: prev[field].length });
+          }
+        }
+      } else if (cursorStack.length > 1) {
+        const curFrame = cursorStack.pop();
+        const parent = getCur();
+        const nodeIdx = parent.index;
+        if (curFrame.node.type === 'yroot') {
+          if (curFrame.field === 'body' && curFrame.node.deg.length > 0 && curFrame.list.length === 0) {
+            cursorStack.push({ node: curFrame.node, field: 'deg', list: curFrame.node.deg, index: curFrame.node.deg.length });
+          } else {
+            const merged = [...curFrame.node.deg, ...curFrame.node.body];
+            parent.list.splice(nodeIdx, 1, ...merged);
+            parent.index = nodeIdx + curFrame.node.deg.length;
+          }
+        } else {
+          const inner = curFrame.list;
+          parent.list.splice(nodeIdx, 1, ...inner);
+          parent.index = nodeIdx;
+        }
+      }
+      updateDisplay();
+    };
+
+    const extractPrecedingOperand = (cur) => {
+      if (cur.index === 0) return [];
+      const prev = cur.list[cur.index - 1];
+      if (prev.type === 'paren') {
+        cur.list.splice(cur.index - 1, 1);
+        cur.index--;
+        return [prev];
+      }
+      let start = cur.index - 1;
+      while (start >= 0 && cur.list[start].type === 'char' && /^(?:\d|\.|π|e|ANS)$/.test(cur.list[start].value)) {
+        start--;
+      }
+      start++;
+      if (start < cur.index) {
+        const extracted = cur.list.splice(start, cur.index - start);
+        cur.index = start;
+        return extracted;
+      }
+      return [];
+    };
+
     const handleCalcInput = (btn) => {
       const val = btn.dataset.val;
       const insert = btn.dataset.insert;
@@ -4769,145 +5070,175 @@ window.EditorController = class EditorController {
       else if (action === 'sci') feedbackType = 'toggle';
       if (typeof playFeedback === 'function') playFeedback(feedbackType);
 
-      if (expr === 'Error' && action !== 'clear') {
-        expr = '0';
+      if (serializeNodes(rootNodes) === 'Error' && action !== 'clear') {
+        resetAst([]);
         isEvaluated = false;
       }
 
       const postfixFns = ['sqr', 'cube', 'fact', 'inv', 'yroot'];
       if (isEvaluated) {
         if (val !== undefined) {
-          expr = '0';
+          resetAst([]);
           isEvaluated = false;
         } else if (insert !== undefined) {
           if (insert === '^') {
-            if (/^[−-]\d/.test(expr)) expr = `(${expr.replace(/^−/, '-')})`;
+            if (rootNodes.length > 0 && rootNodes[0].type === 'char' && (rootNodes[0].value === '−' || rootNodes[0].value === '-')) {
+              const wrapped = { type: 'paren', body: [...rootNodes] };
+              resetAst([wrapped]);
+            }
           } else {
-            expr = '0';
+            resetAst([]);
           }
           isEvaluated = false;
         } else if (fn !== undefined) {
           const activeFn = isShiftActive && shiftFn ? shiftFn : fn;
           if (postfixFns.includes(activeFn)) {
-            if (/^[−-]\d/.test(expr) && activeFn !== 'yroot') {
-              expr = `(${expr.replace(/^−/, '-')})`;
+            if (activeFn !== 'yroot' && rootNodes.length > 0 && rootNodes[0].type === 'char' && (rootNodes[0].value === '−' || rootNodes[0].value === '-')) {
+              const wrapped = { type: 'paren', body: [...rootNodes] };
+              resetAst([wrapped]);
             }
           } else {
-            expr = '0';
+            resetAst([]);
           }
           isEvaluated = false;
         }
       }
 
       if (val !== undefined) {
-        const negParenMatch = expr.match(/\(-(\d*\.?\d*)\)$/);
-        if (negParenMatch) {
-          if (val === '.' && negParenMatch[1].includes('.')) return;
-          expr = expr.slice(0, -1) + val + ')';
-        } else if (expr === '0') {
-          expr = val === '.' ? '0.' : val;
-        } else if (expr === '-' || expr === '−') {
-          expr = expr + (val === '.' ? '0.' : val);
+        const cur = getCur();
+        if (val === '.' && (cur.index === 0 || cur.list[cur.index - 1].type !== 'char' || !/\d/.test(cur.list[cur.index - 1].value))) {
+          insertNodesAtCursor([{ type: 'char', value: '0' }, { type: 'char', value: '.' }]);
         } else {
-          expr += val;
+          insertNodesAtCursor([{ type: 'char', value: val }]);
         }
         updateDisplay();
       } else if (insert !== undefined) {
-        if (expr === '0' && insert !== '(' && insert !== '^') expr = insert;
-        else expr += insert;
+        if (insert === '^') {
+          const supNode = { type: 'sup', exp: [] };
+          insertNodesAtCursor([supNode], supNode, 'exp');
+        } else if (insert === '(') {
+          const parenNode = { type: 'paren', body: [] };
+          insertNodesAtCursor([parenNode], parenNode, 'body');
+        } else if (insert === ')') {
+          if (cursorStack.length > 1) {
+            moveCursorRight();
+            return;
+          }
+        } else {
+          insertNodesAtCursor([{ type: 'char', value: insert }]);
+        }
         updateDisplay();
       } else if (fn !== undefined) {
         const activeFn = isShiftActive && shiftFn ? shiftFn : fn;
-        
-        if (activeFn === 'sin') expr = (expr === '0' ? '' : expr) + 'sin(';
-        else if (activeFn === 'cos') expr = (expr === '0' ? '' : expr) + 'cos(';
-        else if (activeFn === 'tan') expr = (expr === '0' ? '' : expr) + 'tan(';
-        else if (activeFn === 'asin') expr = (expr === '0' ? '' : expr) + 'asin(';
-        else if (activeFn === 'acos') expr = (expr === '0' ? '' : expr) + 'acos(';
-        else if (activeFn === 'atan') expr = (expr === '0' ? '' : expr) + 'atan(';
-        else if (activeFn === 'log') expr = (expr === '0' ? '' : expr) + 'log(';
-        else if (activeFn === 'ln') expr = (expr === '0' ? '' : expr) + 'ln(';
-        else if (activeFn === 'tenx') expr = (expr === '0' ? '' : expr) + '10^(';
-        else if (activeFn === 'expx') expr = (expr === '0' ? '' : expr) + 'e^(';
-        else if (activeFn === 'sqrt') expr = (expr === '0' ? '' : expr) + 'sqrt(';
-        else if (activeFn === 'cbrt') expr = (expr === '0' ? '' : expr) + 'cbrt(';
-        else if (activeFn === 'yroot') expr = (expr === '0' ? '' : expr) + ' yroot ';
-        else if (activeFn === 'sqr') expr = expr + '^2';
-        else if (activeFn === 'cube') expr = expr + '^3';
-        else if (activeFn === 'fact') expr = expr + '!';
-        else if (activeFn === 'inv') expr = expr + '^-1';
 
+        if (['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'log', 'ln', 'cbrt'].includes(activeFn)) {
+          const fnNode = { type: 'fn', name: activeFn, body: [] };
+          insertNodesAtCursor([fnNode], fnNode, 'body');
+        } else if (activeFn === 'sqrt') {
+          const sqrtNode = { type: 'sqrt', body: [] };
+          insertNodesAtCursor([sqrtNode], sqrtNode, 'body');
+        } else if (activeFn === 'tenx') {
+          const supNode = { type: 'sup', exp: [] };
+          insertNodesAtCursor([{ type: 'char', value: '1' }, { type: 'char', value: '0' }, supNode], supNode, 'exp');
+        } else if (activeFn === 'expx') {
+          const supNode = { type: 'sup', exp: [] };
+          insertNodesAtCursor([{ type: 'char', value: 'e' }, supNode], supNode, 'exp');
+        } else if (activeFn === 'yroot') {
+          const cur = getCur();
+          const degNodes = extractPrecedingOperand(cur);
+          const yNode = { type: 'yroot', deg: degNodes, body: [] };
+          insertNodesAtCursor([yNode], yNode, degNodes.length > 0 ? 'body' : 'deg');
+        } else if (activeFn === 'sqr') {
+          insertNodesAtCursor([{ type: 'sup', exp: [{ type: 'char', value: '2' }] }]);
+        } else if (activeFn === 'cube') {
+          insertNodesAtCursor([{ type: 'sup', exp: [{ type: 'char', value: '3' }] }]);
+        } else if (activeFn === 'inv') {
+          insertNodesAtCursor([{ type: 'sup', exp: [{ type: 'char', value: '−' }, { type: 'char', value: '1' }] }]);
+        } else if (activeFn === 'fact') {
+          insertNodesAtCursor([{ type: 'char', value: '!' }]);
+        }
         updateDisplay();
       } else if (action) {
         if (action === 'clear') {
-          expr = '0';
+          resetAst([]);
           isEvaluated = false;
           updateDisplay('');
         } else if (action === 'backspace') {
-          if (expr.endsWith(' yroot ')) {
-            expr = expr.slice(0, -7) || '0';
-          } else if (/ (?:[\+\−\×\÷]) $/.test(expr)) {
-            expr = expr.slice(0, -3) || '0';
-          } else if (expr.length > 1) {
-            expr = expr.slice(0, -1);
-          } else {
-            expr = '0';
-          }
-          updateDisplay();
+          backspaceAtCursor();
         } else if (action === 'percent') {
           isEvaluated = false;
-          expr += '%';
+          insertNodesAtCursor([{ type: 'char', value: '%' }]);
           updateDisplay();
         } else if (['add', 'subtract', 'multiply', 'divide'].includes(action)) {
           isEvaluated = false;
-          const opsMap = { add: ' + ', subtract: ' − ', multiply: ' × ', divide: ' ÷ ' };
+          const opCharMap = { add: '+', subtract: '−', multiply: '×', divide: '÷' };
+          const opCh = opCharMap[action];
+          const cur = getCur();
+          const prev = cur.index > 0 ? cur.list[cur.index - 1] : null;
+          const isBinaryOp = (n) => n && n.type === 'char' && ['+', '−', '×', '÷'].includes(n.value);
 
           if (action === 'subtract') {
-            if (expr === '0') {
-              expr = '−';
-            } else if (/[\^\(]$/.test(expr) || /\byroot\s*$/.test(expr)) {
-              expr += '−';
-            } else if (/[\^\(][−-]$/.test(expr) || expr === '−' || expr === '-') {
-              // Already negative unary sign after ^, (, or at start
-            } else if (/[\+\−\-\×\*\÷\/]\s*$/.test(expr.trim())) {
-              expr = expr.trim().replace(/[\+\−\-\×\*\÷\/]\s*$/, '') + opsMap[action];
+            if (prev && prev.type === 'char' && prev.value === '−') {
+              // avoid double minus spam at same spot
+            } else if (prev && prev.type === 'char' && prev.value === '+') {
+              prev.value = '−';
             } else {
-              expr += opsMap[action];
+              insertNodesAtCursor([{ type: 'char', value: '−' }]);
             }
           } else {
-            if (expr === '−' || expr === '-' || /[\^\(][−-]?$/.test(expr.trim())) {
-              // Do not replace unary minus / open paren / power with binary +, *, /
-            } else if (/[\+\−\-\×\*\÷\/]\s*$/.test(expr.trim())) {
-              expr = expr.trim().replace(/[\+\−\-\×\*\÷\/]\s*$/, '') + opsMap[action];
+            if (!prev) {
+              if (cursorStack.length === 1) {
+                insertNodesAtCursor([{ type: 'char', value: '0' }, { type: 'char', value: opCh }]);
+              }
+            } else if (isBinaryOp(prev)) {
+              // Replace binary op unless it's a leading unary minus
+              if (cur.index >= 2) prev.value = opCh;
             } else {
-              expr += opsMap[action];
+              insertNodesAtCursor([{ type: 'char', value: opCh }]);
             }
           }
           updateDisplay();
         } else if (action === 'toggle-sign') {
-          if (expr === '0') {
-            expr = '−';
-          } else if (expr === '−' || expr === '-') {
-            expr = '0';
-          } else if (isEvaluated) {
-            if (expr.startsWith('−') || expr.startsWith('-')) expr = expr.slice(1);
-            else expr = '-' + expr;
-          } else if (/\(-([^()]+)\)$/.test(expr)) {
-            expr = expr.replace(/\(-([^()]+)\)$/, '$1');
-          } else if (/\(-$/.test(expr)) {
-            expr = expr.slice(0, -2) || '0';
-          } else if (/[\^\(][−-]$/.test(expr)) {
-            expr = expr.slice(0, -1);
-          } else if (/^[−-](\d+(?:\.\d+)?|ANS|π|e)$/.test(expr)) {
-            expr = expr.slice(1);
-          } else if (/([\^\(\s]|^)$/.test(expr) && !/(ANS|π|e|\d)$/.test(expr)) {
-            expr += '(-';
-          } else if (/(ANS|π|e|\d+(?:\.\d+)?)$/.test(expr)) {
-            expr = expr.replace(/(ANS|π|e|\d+(?:\.\d+)?)$/, '(-$1)');
-          } else if (expr.startsWith('-')) {
-            expr = expr.slice(1);
+          if (isEvaluated) {
+            if (rootNodes.length > 0 && rootNodes[0].type === 'char' && (rootNodes[0].value === '−' || rootNodes[0].value === '-')) {
+              rootNodes.shift();
+              resetAst(rootNodes);
+            } else if (rootNodes.length > 0) {
+              rootNodes.unshift({ type: 'char', value: '−' });
+              resetAst(rootNodes);
+            }
+            updateDisplay();
+            return;
+          }
+          const cur = getCur();
+          // Find start of current operand before cursor
+          let start = cur.index - 1;
+          while (start >= 0 && cur.list[start].type === 'char' && /^(?:\d|\.|π|e|ANS)$/.test(cur.list[start].value)) {
+            start--;
+          }
+          start++;
+          if (start < cur.index) {
+            // Check if there is already a unary minus right before start
+            const beforeStart = start > 0 ? cur.list[start - 1] : null;
+            const beforeBefore = start > 1 ? cur.list[start - 2] : null;
+            const isUnaryMinus = beforeStart && beforeStart.type === 'char' && (beforeStart.value === '−' || beforeStart.value === '-') &&
+              (!beforeBefore || (beforeBefore.type === 'char' && ['+', '−', '×', '÷'].includes(beforeBefore.value)));
+            if (isUnaryMinus) {
+              cur.list.splice(start - 1, 1);
+              cur.index--;
+            } else {
+              cur.list.splice(start, 0, { type: 'char', value: '−' });
+              cur.index++;
+            }
           } else {
-            expr = '-' + expr;
+            // Cursor is at start or after an operator: toggle/insert unary minus
+            const prev = cur.index > 0 ? cur.list[cur.index - 1] : null;
+            if (prev && prev.type === 'char' && (prev.value === '−' || prev.value === '-')) {
+              cur.list.splice(cur.index - 1, 1);
+              cur.index--;
+            } else {
+              insertNodesAtCursor([{ type: 'char', value: '−' }]);
+            }
           }
           updateDisplay();
         } else if (action === 'sci') {
@@ -4915,52 +5246,86 @@ window.EditorController = class EditorController {
           if (btnSci) btnSci.classList.toggle('active', isSciMode);
           if (sciModeBadge) sciModeBadge.style.display = isSciMode ? 'inline-block' : 'none';
 
-          let currentNum = parseFloat(expr);
-          if (!isNaN(currentNum) && isFinite(currentNum)) {
-            if (isSciMode) {
-              expr = formatSci(currentNum);
-            } else {
-              expr = String(Math.round(currentNum * 1e10) / 1e10);
+          const rawStr = serializeNodes(rootNodes).replace(/−/g, '-');
+          if (/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(rawStr)) {
+            let currentNum = parseFloat(rawStr);
+            if (!isNaN(currentNum) && isFinite(currentNum)) {
+              if (isSciMode) {
+                setAstFromString(formatSci(currentNum));
+              } else {
+                setAstFromString(String(parseFloat(currentNum.toPrecision(12))));
+              }
             }
           }
           updateDisplay();
         } else if (action === 'equals') {
-          let prettyExpr = expr.trim().replace(/[\+\−\-\×\*\÷\/\^]+$/, '').trim();
-          const openCount = (prettyExpr.match(/\(/g) || []).length;
-          const closeCount = (prettyExpr.match(/\)/g) || []).length;
-          if (openCount > closeCount) {
-            prettyExpr += ')'.repeat(openCount - closeCount);
+          const rawExpr = serializeNodes(rootNodes).trim();
+          let prettyExpr = serializePretty(rootNodes).trim().replace(/[\+\−\-\×\*\÷\/\^]+$/, '').trim();
+          if (!rawExpr) {
+            resetAst([]);
+            isEvaluated = true;
+            updateDisplay('0 =');
+            return;
           }
 
           // Check if expression is an equation (contains variable 'x' or '=')
-          if (prettyExpr.includes('x') || prettyExpr.includes('=')) {
-            const sol = solveSingleEquation(prettyExpr);
+          if (rawExpr.includes('x') || rawExpr.includes('=')) {
+            const sol = solveSingleEquation(rawExpr);
             if (sol.success) {
               const historyText = `${prettyExpr} :`;
-              expr = sol.shortAnswer;
+              setAstFromString(sol.shortAnswer);
               isEvaluated = true;
               updateDisplay(historyText);
-              if (eqInputSingle) eqInputSingle.value = prettyExpr;
+              if (eqInputSingle) eqInputSingle.value = rawExpr;
               return;
             }
           }
 
           const historyText = `${prettyExpr} =`;
-          let result = evaluateExpression();
+          let result = evaluateExpression(rawExpr);
           if (result === 'Error') {
             if (typeof playFeedback === 'function') playFeedback('error');
+            setAstFromString('Error');
           } else {
             lastAns = result;
             if (isSciMode && typeof result === 'number') {
               result = formatSci(result);
             }
+            setAstFromString(String(result));
           }
-          expr = String(result);
           isEvaluated = true;
           updateDisplay(historyText);
         }
       }
     };
+
+    // Photomath Cursor Navigation (Buttons, Tap-to-position, Keyboard)
+    if (btnCalcLeft) {
+      btnCalcLeft.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof playFeedback === 'function') playFeedback('toggle');
+        moveCursorLeft();
+      });
+    }
+    if (btnCalcRight) {
+      btnCalcRight.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof playFeedback === 'function') playFeedback('toggle');
+        moveCursorRight();
+      });
+    }
+    inputEl.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-lid]');
+      if (!target) return;
+      const lid = parseInt(target.getAttribute('data-lid'), 10);
+      const idx = parseInt(target.getAttribute('data-idx'), 10);
+      const entry = renderListRegistry[lid];
+      if (!entry) return;
+      isEvaluated = false;
+      cursorStack = entry.stackPrefix.map(f => ({ ...f }));
+      cursorStack[cursorStack.length - 1].index = Math.max(0, Math.min(entry.list.length, idx));
+      updateDisplay();
+    });
 
     // Attach listeners to all keypad buttons
     calcWidget.querySelectorAll('.calc-btn').forEach(btn => {
@@ -4972,7 +5337,8 @@ window.EditorController = class EditorController {
       calcCopy.addEventListener('click', async () => {
         if (typeof playFeedback === 'function') playFeedback('func');
         try {
-          await navigator.clipboard.writeText(expr);
+          const textToCopy = serializePretty(rootNodes) || '0';
+          await navigator.clipboard.writeText(textToCopy);
           if (window.CustomDialog) {
             window.CustomDialog.toast('คัดลอกผลลัพธ์แล้ว');
           }
@@ -4987,7 +5353,8 @@ window.EditorController = class EditorController {
         const view = this.canvasEngine.pageViews[this.currentPageIndex];
         if (!view) return;
 
-        const exprText = historyEl.innerText ? `${historyEl.innerText} ${expr}` : expr;
+        const curText = serializePretty(rootNodes) || '0';
+        const exprText = historyEl.innerText ? `${historyEl.innerText} ${curText}` : curText;
         const tb = {
           id: `t-${Date.now()}`,
           x: (view.width / 2) - 100,
@@ -5007,6 +5374,21 @@ window.EditorController = class EditorController {
         }
       });
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (calcWidget.classList.contains('hidden')) return;
+      const activeTag = document.activeElement ? document.activeElement.tagName : '';
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || (document.activeElement && document.activeElement.isContentEditable)) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        moveCursorLeft();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        moveCursorRight();
+      }
+    });
+
+    updateDisplay('');
   }
 };
 
