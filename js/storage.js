@@ -215,8 +215,9 @@ window.Storage = {
       .filter(p => p.pdfAssetId)
       .map(p => p.pdfAssetId);
 
-    // Always include the raw-pdf master blob regardless of page records
+    // Always include the raw-pdf master blob and html blob regardless of page records
     assetIds.push(`asset-${id}-raw-pdf`);
+    assetIds.push(`asset-${id}-html`);
 
     // Phase 2: delete notebook + page records in one transaction
     const tx = db.transaction(['notebooks', 'pages'], 'readwrite');
@@ -483,6 +484,7 @@ window.Storage = {
     for (const nb of notebooks) {
       neededAssetIds.add(`asset-${nb.id}-raw-pdf`);
       neededAssetIds.add(`asset-${nb.id}-page-1`);
+      neededAssetIds.add(`asset-${nb.id}-html`);
     }
     for (const page of pages) {
       if (page.pdfAssetId) neededAssetIds.add(page.pdfAssetId);

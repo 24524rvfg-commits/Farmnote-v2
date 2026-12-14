@@ -18,11 +18,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <!-- App Stylesheets -->
-  <link rel="stylesheet" href="css/reset.css?v=2.14.39">
-  <link rel="stylesheet" href="css/theme.css?v=2.14.39">
-  <link rel="stylesheet" href="css/library.css?v=2.14.39">
-  <link rel="stylesheet" href="css/editor.css?v=2.14.39">
-  <link rel="stylesheet" href="css/calendar.css?v=2.14.39">
+  <link rel="stylesheet" href="css/reset.css?v=2.14.40">
+  <link rel="stylesheet" href="css/theme.css?v=2.14.40">
+  <link rel="stylesheet" href="css/library.css?v=2.14.40">
+  <link rel="stylesheet" href="css/editor.css?v=2.14.40">
+  <link rel="stylesheet" href="css/calendar.css?v=2.14.40">
 
   <!-- External Libraries: Google Identity Services, PDF.js & pdf-lib -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -32,7 +32,7 @@
   <!-- Auto-Purge Cache & Service Worker on Version Bump (Fixes Chromebook 403 & stale code) -->
   <script>
     (function() {
-      const APP_VER = '2.14.39';
+      const APP_VER = '2.14.40';
       if (localStorage.getItem('farmnotes_app_version') !== APP_VER) {
         localStorage.setItem('farmnotes_app_version', APP_VER);
         if ('caches' in window) {
@@ -209,6 +209,15 @@
                   <div class="menu-item-text">
                     <span class="menu-item-title">นำเข้าไฟล์ PDF</span>
                     <span class="menu-item-desc">เปิดและขีดเขียนบนไฟล์เอกสารจากเครื่อง</span>
+                  </div>
+                </button>
+                <button class="header-menu-item" id="btn-import-html">
+                  <div class="menu-item-icon-box" style="background:rgba(99,102,241,0.14);color:#6366F1;">
+                    <i class="fa-solid fa-code"></i>
+                  </div>
+                  <div class="menu-item-text">
+                    <span class="menu-item-title">นำเข้าไฟล์ HTML (Interactive)</span>
+                    <span class="menu-item-desc">เปิดชีท/แล็บ HTML เลื่อนและกดโต้ตอบได้เต็มรูปแบบ</span>
                   </div>
                 </button>
                 <button class="header-menu-item" id="btn-open-classroom">
@@ -951,6 +960,7 @@
           <button class="calc-tab active" id="tab-calc"><i class="fa-solid fa-calculator"></i> คิดเลข</button>
           <button class="calc-tab" id="tab-converter"><i class="fa-solid fa-right-left"></i> แปลงหน่วย</button>
           <button class="calc-tab" id="tab-equation"><i class="fa-solid fa-square-root-variable"></i> แก้สมการ</button>
+          <button class="calc-tab" id="tab-ai-solve"><i class="fa-solid fa-camera"></i> สแกนโจทย์</button>
         </div>
       </div>
 
@@ -1087,6 +1097,48 @@
         <div class="unit-actions-row" style="margin-top: 4px;">
           <button class="unit-action-btn" id="btn-eq-copy"><i class="fa-regular fa-copy"></i> คัดลอกวิธีทำ</button>
           <button class="unit-action-btn primary" id="btn-eq-insert"><i class="fa-solid fa-file-import"></i> แทรกลงในโน้ต</button>
+        </div>
+      </div>
+
+      <!-- AI Photo-Solve Panel (ครอบโจทย์ส่ง Gemini API) -->
+      <div class="equation-solver-panel hidden" id="ai-solver-panel">
+        <div class="eq-input-group">
+          <label>GEMINI API KEY</label>
+          <div class="eq-input-wrap" style="display:flex;gap:6px;align-items:center;">
+            <input type="password" id="ai-api-key-input" class="eq-text-input" placeholder="วาง Gemini API Key (บันทึกในเครื่องให้อัตโนมัติ)" autocomplete="off" style="flex:1;" />
+            <button type="button" id="btn-ai-toggle-key" class="eq-clear-btn" title="แสดง/ซ่อน Key" style="position:static;"><i class="fa-regular fa-eye"></i></button>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button type="button" class="eq-solve-btn" id="btn-ai-crop-canvas" style="flex:1;margin:0;">
+            <i class="fa-solid fa-crop-simple"></i> ครอบโจทย์จากกระดาษ
+          </button>
+          <button type="button" class="unit-action-btn" id="btn-ai-pick-image" style="white-space:nowrap;">
+            <i class="fa-regular fa-image"></i> เลือกรูป
+          </button>
+          <input type="file" id="ai-image-input" accept="image/*" style="display:none;" />
+        </div>
+
+        <div id="ai-crop-preview-wrap" class="hidden" style="margin-top:6px;background:rgba(15,23,42,0.06);border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:6px;text-align:center;">
+          <img id="ai-crop-preview" src="" style="max-height:110px;max-width:100%;border-radius:6px;object-fit:contain;" />
+        </div>
+
+        <div id="ai-solver-status" style="font-size:12px;color:#0EA5E9;min-height:16px;"></div>
+
+        <div class="eq-solution-card" id="ai-solution-card">
+          <div class="eq-result-header">
+            <span class="eq-result-tag"><i class="fa-solid fa-sparkles"></i> คำตอบ AI</span>
+            <span class="eq-type-tag" id="ai-used-model">พร้อมสแกน</span>
+          </div>
+          <div class="eq-highlight-answer" id="ai-highlight-answer">—</div>
+          <div class="eq-steps-container" id="ai-steps-container" style="font-size:12.5px;line-height:1.5;white-space:pre-wrap;"></div>
+        </div>
+
+        <div class="unit-actions-row" style="margin-top: 4px;">
+          <button type="button" class="unit-action-btn" id="btn-ai-to-calc"><i class="fa-solid fa-calculator"></i> เข้าคิดเลข</button>
+          <button type="button" class="unit-action-btn" id="btn-ai-copy"><i class="fa-regular fa-copy"></i> คัดลอก</button>
+          <button type="button" class="unit-action-btn primary" id="btn-ai-insert"><i class="fa-solid fa-file-import"></i> แทรกโน้ต</button>
         </div>
       </div>
 
@@ -1350,9 +1402,29 @@
       </div>
     </div>
 
+    <!-- ==================== INTERACTIVE HTML VIEWER SCREEN ==================== -->
+    <section id="html-viewer-screen" class="screen" style="flex-direction:column;background:#020617;">
+      <header class="editor-header" style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:rgba(15,23,42,0.96);border-bottom:1px solid rgba(255,255,255,0.1);color:#F8FAFC;flex-shrink:0;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <button type="button" id="btn-html-back" class="btn-icon" title="กลับคลังสมุด" style="color:#F8FAFC;">
+            <i class="fa-solid fa-chevron-left"></i>
+          </button>
+          <i class="fa-solid fa-code" style="color:#818CF8;"></i>
+          <span id="html-viewer-title" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">HTML Document</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button type="button" id="btn-html-open-tab" class="btn-secondary" style="padding:6px 12px;border-radius:10px;font-size:12px;background:rgba(255,255,255,0.1);color:#F8FAFC;border:1px solid rgba(255,255,255,0.15);cursor:pointer;">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> เปิดแท็บใหม่
+          </button>
+        </div>
+      </header>
+      <iframe id="html-viewer-iframe" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups" style="width:100%;flex:1;border:none;background:#020617;"></iframe>
+    </section>
+
     <!-- Hidden File Inputs -->
 
     <input type="file" id="pdf-file-input" accept="application/pdf" style="display:none;">
+    <input type="file" id="html-file-input" accept=".html,.htm,text/html" multiple style="display:none;">
     <input type="file" id="image-file-input" accept="image/*" style="display:none;">
     <input type="file" id="camera-native-input" accept="image/*" capture="environment" style="display:none;">
     <input type="file" id="cover-image-file-input" accept="image/*" style="display:none;">
@@ -1362,15 +1434,15 @@
 
   <!-- Standard Application Scripts (No module / Works on file:// protocol!) -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="js/tools.js?v=2.14.39"></script>
-  <script src="js/storage.js?v=2.14.39"></script>
-  <script src="js/canvas.js?v=2.14.39"></script>
-  <script src="js/pdf.js?v=2.14.39"></script>
-  <script src="js/classroom.js?v=2.14.39"></script>
-  <script src="js/calendar.js?v=2.14.39"></script>
-  <script src="js/library.js?v=2.14.39"></script>
-  <script src="js/editor.js?v=2.14.39"></script>
-  <script src="js/app.js?v=2.14.39"></script>
+  <script src="js/tools.js?v=2.14.40"></script>
+  <script src="js/storage.js?v=2.14.40"></script>
+  <script src="js/canvas.js?v=2.14.40"></script>
+  <script src="js/pdf.js?v=2.14.40"></script>
+  <script src="js/classroom.js?v=2.14.40"></script>
+  <script src="js/calendar.js?v=2.14.40"></script>
+  <script src="js/library.js?v=2.14.40"></script>
+  <script src="js/editor.js?v=2.14.40"></script>
+  <script src="js/app.js?v=2.14.40"></script>
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

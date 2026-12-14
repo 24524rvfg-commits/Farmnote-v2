@@ -3602,10 +3602,12 @@ window.EditorController = class EditorController {
     const tabCalc = document.getElementById('tab-calc');
     const tabConverter = document.getElementById('tab-converter');
     const tabEquation = document.getElementById('tab-equation');
+    const tabAiSolve = document.getElementById('tab-ai-solve');
     const calcBodyWrapper = document.getElementById('calc-body-wrapper');
     const sciKeypad = calcWidget.querySelector('.sci-keypad-8');
     const unitConverterPanel = document.getElementById('unit-converter-panel');
     const equationSolverPanel = document.getElementById('equation-solver-panel');
+    const aiSolverPanel = document.getElementById('ai-solver-panel');
 
     const unitCategories = {
       length: {
@@ -3753,9 +3755,9 @@ window.EditorController = class EditorController {
       }
     };
 
-    // ── Tab Switching (3 Tabs: Calc, Converter, Equation) ───────
+    // ── Tab Switching (4 Tabs: Calc, Converter, Equation, AI Scan) ───────
     const switchCalcTab = (activeTab) => {
-      [tabCalc, tabConverter, tabEquation].forEach(t => t && t.classList.remove('active'));
+      [tabCalc, tabConverter, tabEquation, tabAiSolve].forEach(t => t && t.classList.remove('active'));
       if (activeTab) activeTab.classList.add('active');
       if (typeof playFeedback === 'function') playFeedback('toggle');
 
@@ -3764,24 +3766,393 @@ window.EditorController = class EditorController {
         if (sciKeypad) sciKeypad.classList.remove('hidden');
         if (unitConverterPanel) unitConverterPanel.classList.add('hidden');
         if (equationSolverPanel) equationSolverPanel.classList.add('hidden');
+        if (aiSolverPanel) aiSolverPanel.classList.add('hidden');
       } else if (activeTab === tabConverter) {
         if (calcBodyWrapper) calcBodyWrapper.classList.add('hidden');
         if (sciKeypad) sciKeypad.classList.add('hidden');
         if (unitConverterPanel) unitConverterPanel.classList.remove('hidden');
         if (equationSolverPanel) equationSolverPanel.classList.add('hidden');
+        if (aiSolverPanel) aiSolverPanel.classList.add('hidden');
         runUnitConversion();
       } else if (activeTab === tabEquation) {
         if (calcBodyWrapper) calcBodyWrapper.classList.add('hidden');
         if (sciKeypad) sciKeypad.classList.add('hidden');
         if (unitConverterPanel) unitConverterPanel.classList.add('hidden');
         if (equationSolverPanel) equationSolverPanel.classList.remove('hidden');
+        if (aiSolverPanel) aiSolverPanel.classList.add('hidden');
         if (btnEqSolve) btnEqSolve.click();
+      } else if (activeTab === tabAiSolve) {
+        if (calcBodyWrapper) calcBodyWrapper.classList.add('hidden');
+        if (sciKeypad) sciKeypad.classList.add('hidden');
+        if (unitConverterPanel) unitConverterPanel.classList.add('hidden');
+        if (equationSolverPanel) equationSolverPanel.classList.add('hidden');
+        if (aiSolverPanel) aiSolverPanel.classList.remove('hidden');
       }
     };
 
     if (tabCalc) tabCalc.addEventListener('click', () => switchCalcTab(tabCalc));
     if (tabConverter) tabConverter.addEventListener('click', () => switchCalcTab(tabConverter));
     if (tabEquation) tabEquation.addEventListener('click', () => switchCalcTab(tabEquation));
+    if (tabAiSolve) tabAiSolve.addEventListener('click', () => switchCalcTab(tabAiSolve));
+
+    // ── AI Photo-Solve (Crop Region -> Gemini API Fallback Chain) ────────────
+    const aiApiKeyInput = document.getElementById('ai-api-key-input');
+    const btnAiToggleKey = document.getElementById('btn-ai-toggle-key');
+    const btnAiCropCanvas = document.getElementById('btn-ai-crop-canvas');
+    const btnAiPickImage = document.getElementById('btn-ai-pick-image');
+    const aiImageInput = document.getElementById('ai-image-input');
+    const aiCropPreviewWrap = document.getElementById('ai-crop-preview-wrap');
+    const aiCropPreview = document.getElementById('ai-crop-preview');
+    const aiSolverStatus = document.getElementById('ai-solver-status');
+    const aiUsedModel = document.getElementById('ai-used-model');
+    const aiHighlightAnswer = document.getElementById('ai-highlight-answer');
+    const aiStepsContainer = document.getElementById('ai-steps-container');
+    const btnAiToCalc = document.getElementById('btn-ai-to-calc');
+    const btnAiCopy = document.getElementById('btn-ai-copy');
+    const btnAiInsert = document.getElementById('btn-ai-insert');
+
+    const GEMINI_SOLVE_MODELS = [
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-4-hydrogen',
+      'gemini-2.5-flash'
+    ];
+    let lastAiNumericResult = '';
+    let lastAiFullText = '';
+
+    if (aiApiKeyInput) {
+      try {
+        const savedKey = localStorage.getItem('farmnotes_gemini_api_key') || '';
+        if (savedKey) aiApiKeyInput.value = savedKey;
+      } catch (e) {}
+      aiApiKeyInput.addEventListener('input', () => {
+        try { localStorage.setItem('farmnotes_gemini_api_key', aiApiKeyInput.value.trim()); } catch (e) {}
+      });
+    }
+
+    if (btnAiToggleKey && aiApiKeyInput) {
+      btnAiToggleKey.addEventListener('click', () => {
+        aiApiKeyInput.type = aiApiKeyInput.type === 'password' ? 'text' : 'password';
+        btnAiToggleKey.innerHTML = aiApiKeyInput.type === 'password'
+          ? '<i class="fa-regular fa-eye"></i>'
+          : '<i class="fa-regular fa-eye-slash"></i>';
+      });
+    }
+
+    const solveImageWithGemini = async (dataUrl) => {
+      const apiKey = (aiApiKeyInput ? aiApiKeyInput.value : '').trim();
+      if (!apiKey) {
+        if (aiSolverStatus) {
+          aiSolverStatus.style.color = '#EF4444';
+          aiSolverStatus.textContent = 'กรุณาวาง Gemini API Key ก่อน';
+        }
+        return;
+      }
+
+      if (aiCropPreview && aiCropPreviewWrap) {
+        aiCropPreview.src = dataUrl;
+        aiCropPreviewWrap.classList.remove('hidden');
+      }
+
+      const m = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (!m) return;
+      const mimeType = m[1];
+      const base64Data = m[2];
+
+      if (aiSolverStatus) {
+        aiSolverStatus.style.color = '#0EA5E9';
+        aiSolverStatus.textContent = 'กำลังส่งภาพให้ AI คำนวณ...';
+      }
+      if (aiUsedModel) aiUsedModel.textContent = 'กำลังคิด...';
+
+      const prompt = [
+        'อ่านโจทย์คณิตศาสตร์หรือวิทยาศาสตร์ในภาพนี้ แล้วคำนวณหาคำตอบที่ถูกต้อง',
+        'ตอบกลับเป็น JSON เท่านั้น ในรูปแบบ:',
+        '{"answer":"คำตอบสุดท้ายสั้นๆ เช่น 12.5 หรือ x = 4","numeric":"ตัวเลขคำตอบล้วนถ้าเป็นตัวเลขเดี่ยว เช่น 12.5 ถ้าไม่ใช่ให้เว้นว่าง","steps":"อธิบายวิธีคิดทีละขั้นแบบสั้นกระชับภาษาไทย"}'
+      ].join('\n');
+
+      for (const model of GEMINI_SOLVE_MODELS) {
+        try {
+          if (aiSolverStatus) aiSolverStatus.textContent = `กำลังลองโมเดล ${model}...`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType, data: base64Data } }
+                ]
+              }],
+              generationConfig: { temperature: 0.2 }
+            })
+          });
+
+          if (!res.ok) continue;
+          const data = await res.json();
+          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) continue;
+
+          let parsed = null;
+          try {
+            const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+            parsed = JSON.parse(cleaned);
+          } catch (e) {
+            const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+              try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {}
+            }
+          }
+
+          const answerText = (parsed && parsed.answer) ? String(parsed.answer) : rawText.trim();
+          const stepsText = (parsed && parsed.steps) ? String(parsed.steps) : '';
+          lastAiNumericResult = (parsed && parsed.numeric) ? String(parsed.numeric).trim() : '';
+          if (!lastAiNumericResult) {
+            const numM = answerText.match(/-?\d+(?:\.\d+)?/);
+            if (numM) lastAiNumericResult = numM[0];
+          }
+          lastAiFullText = stepsText ? `คำตอบ: ${answerText}\n\n${stepsText}` : `คำตอบ: ${answerText}`;
+
+          if (aiUsedModel) aiUsedModel.textContent = model;
+          if (aiHighlightAnswer) aiHighlightAnswer.textContent = answerText;
+          if (aiStepsContainer) aiStepsContainer.textContent = stepsText;
+          if (aiSolverStatus) {
+            aiSolverStatus.style.color = '#10B981';
+            aiSolverStatus.textContent = 'คำนวณสำเร็จ!';
+          }
+          if (typeof playFeedback === 'function') playFeedback('equals');
+          return;
+        } catch (err) {
+          // try next model
+        }
+      }
+
+      if (aiUsedModel) aiUsedModel.textContent = 'ไม่สำเร็จ';
+      if (aiSolverStatus) {
+        aiSolverStatus.style.color = '#EF4444';
+        aiSolverStatus.textContent = 'ทุกโมเดลล้มเหลวหรือติด Rate Limit / API Key ไม่ถูกต้อง';
+      }
+      if (typeof playFeedback === 'function') playFeedback('error');
+    };
+
+    const startCanvasRegionCrop = () => {
+      if (!this.canvasEngine || !this.canvasEngine.pageViews || !this.canvasEngine.pageViews.length) {
+        if (aiSolverStatus) {
+          aiSolverStatus.style.color = '#EF4444';
+          aiSolverStatus.textContent = 'ไม่พบหน้ากระดาษที่เปิดอยู่';
+        }
+        return;
+      }
+
+      const wasHidden = calcWidget.classList.contains('hidden');
+      calcWidget.classList.add('hidden');
+
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:100080;background:rgba(2,6,23,0.35);cursor:crosshair;touch-action:none;user-select:none;';
+
+      const banner = document.createElement('div');
+      banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.94);color:#F8FAFC;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px;border:1px solid rgba(56,189,248,0.4);box-shadow:0 8px 24px rgba(0,0,0,0.4);';
+      banner.innerHTML = '<span>ลากครอบโจทย์บนหน้ากระดาษ</span><button type="button" style="border:none;background:#EF4444;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;">ยกเลิก</button>';
+      overlay.appendChild(banner);
+
+      const selBox = document.createElement('div');
+      selBox.style.cssText = 'position:fixed;border:2px solid #38BDF8;background:rgba(56,189,248,0.16);border-radius:6px;display:none;pointer-events:none;box-shadow:0 0 0 9999px rgba(2,6,23,0.28);';
+      overlay.appendChild(selBox);
+
+      document.body.appendChild(overlay);
+
+      let dragging = false;
+      let sx = 0, sy = 0, cx = 0, cy = 0;
+
+      const cleanup = () => {
+        overlay.remove();
+        document.removeEventListener('keydown', onKey);
+        if (!wasHidden) calcWidget.classList.remove('hidden');
+      };
+
+      const onKey = (e) => {
+        if (e.key === 'Escape') cleanup();
+      };
+      document.addEventListener('keydown', onKey);
+
+      banner.querySelector('button').addEventListener('click', (e) => {
+        e.stopPropagation();
+        cleanup();
+      });
+
+      overlay.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        e.preventDefault();
+        dragging = true;
+        sx = cx = e.clientX;
+        sy = cy = e.clientY;
+        selBox.style.display = 'block';
+        selBox.style.left = sx + 'px';
+        selBox.style.top = sy + 'px';
+        selBox.style.width = '0px';
+        selBox.style.height = '0px';
+        try { overlay.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+
+      overlay.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        cx = e.clientX;
+        cy = e.clientY;
+        const x = Math.min(sx, cx);
+        const y = Math.min(sy, cy);
+        const w = Math.abs(cx - sx);
+        const h = Math.abs(cy - sy);
+        selBox.style.left = x + 'px';
+        selBox.style.top = y + 'px';
+        selBox.style.width = w + 'px';
+        selBox.style.height = h + 'px';
+      });
+
+      overlay.addEventListener('pointerup', () => {
+        if (!dragging) return;
+        dragging = false;
+        const rx = Math.min(sx, cx);
+        const ry = Math.min(sy, cy);
+        const rw = Math.abs(cx - sx);
+        const rh = Math.abs(cy - sy);
+        cleanup();
+        if (rw < 14 || rh < 14) return;
+
+        const scale = Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 2));
+        const out = document.createElement('canvas');
+        out.width = Math.round(rw * scale);
+        out.height = Math.round(rh * scale);
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, out.width, out.height);
+
+        for (const v of this.canvasEngine.pageViews) {
+          if (!v || !v.container) continue;
+          const rect = v.container.getBoundingClientRect();
+          if (rect.right < rx || rect.left > rx + rw || rect.bottom < ry || rect.top > ry + rh) continue;
+
+          const ix = Math.max(rx, rect.left);
+          const iy = Math.max(ry, rect.top);
+          const ir = Math.min(rx + rw, rect.right);
+          const ib = Math.min(ry + rh, rect.bottom);
+          const iw = ir - ix;
+          const ih = ib - iy;
+          if (iw <= 0 || ih <= 0) continue;
+
+          const dx = (ix - rx) * scale;
+          const dy = (iy - ry) * scale;
+          const dw = iw * scale;
+          const dh = ih * scale;
+
+          const drawLayer = (can) => {
+            if (!can) return;
+            const sxRatio = can.width / rect.width;
+            const syRatio = can.height / rect.height;
+            try {
+              ctx.drawImage(
+                can,
+                (ix - rect.left) * sxRatio,
+                (iy - rect.top) * syRatio,
+                iw * sxRatio,
+                ih * syRatio,
+                dx, dy, dw, dh
+              );
+            } catch (e) {}
+          };
+
+          drawLayer(v.bgCanvas);
+          if (v.imageOverlays) {
+            const imgs = v.imageOverlays.querySelectorAll('img');
+            imgs.forEach(img => {
+              try {
+                const iRect = img.getBoundingClientRect();
+                const ox = Math.max(ix, iRect.left);
+                const oy = Math.max(iy, iRect.top);
+                const or = Math.min(ir, iRect.right);
+                const ob = Math.min(ib, iRect.bottom);
+                if (or > ox && ob > oy) {
+                  const nW = img.naturalWidth || iRect.width;
+                  const nH = img.naturalHeight || iRect.height;
+                  ctx.drawImage(
+                    img,
+                    ((ox - iRect.left) / iRect.width) * nW,
+                    ((oy - iRect.top) / iRect.height) * nH,
+                    ((or - ox) / iRect.width) * nW,
+                    ((ob - oy) / iRect.height) * nH,
+                    (ox - rx) * scale,
+                    (oy - ry) * scale,
+                    (or - ox) * scale,
+                    (ob - oy) * scale
+                  );
+                }
+              } catch (e) {}
+            });
+          }
+          drawLayer(v.strokeCanvas);
+        }
+
+        const dataUrl = out.toDataURL('image/png');
+        solveImageWithGemini(dataUrl);
+      });
+    };
+
+    if (btnAiCropCanvas) {
+      btnAiCropCanvas.addEventListener('click', () => startCanvasRegionCrop());
+    }
+    if (btnAiPickImage && aiImageInput) {
+      btnAiPickImage.addEventListener('click', () => aiImageInput.click());
+      aiImageInput.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => solveImageWithGemini(reader.result);
+        reader.readAsDataURL(f);
+        aiImageInput.value = '';
+      });
+    }
+    document.addEventListener('paste', (e) => {
+      if (calcWidget.classList.contains('hidden') || !aiSolverPanel || aiSolverPanel.classList.contains('hidden')) return;
+      const files = e.clipboardData && e.clipboardData.files;
+      if (files && files.length && files[0].type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = () => solveImageWithGemini(reader.result);
+        reader.readAsDataURL(files[0]);
+      }
+    });
+    if (btnAiCopy) {
+      btnAiCopy.addEventListener('click', async () => {
+        const txt = lastAiFullText || (aiHighlightAnswer ? aiHighlightAnswer.textContent : '');
+        if (!txt) return;
+        try {
+          await navigator.clipboard.writeText(txt);
+          if (window.CustomDialog) window.CustomDialog.toast('คัดลอกคำตอบแล้ว');
+        } catch (e) {}
+      });
+    }
+    if (btnAiInsert) {
+      btnAiInsert.addEventListener('click', () => {
+        const view = this.canvasEngine && this.canvasEngine.pageViews[this.currentPageIndex];
+        const txt = lastAiFullText || (aiHighlightAnswer ? aiHighlightAnswer.textContent : '');
+        if (!view || !txt) return;
+        if (!view.pageData.textBoxes) view.pageData.textBoxes = [];
+        view.pageData.textBoxes.push({
+          id: `t-${Date.now()}`,
+          x: (view.width / 2) - 120,
+          y: (view.height / 2) - 40,
+          text: txt,
+          fontSize: 20,
+          color: window.ToolState.color || '#1C1C1E'
+        });
+        this.canvasEngine.renderPageTextOverlays(view);
+        this.handlePageModified(this.currentPageIndex);
+        if (window.CustomDialog) window.CustomDialog.toast('แทรกคำตอบลงในโน้ตแล้ว');
+      });
+    }
 
     // ── Equation Solver Engine & UI ─────────────────────────────
     const eqSectionSingle = document.getElementById('eq-section-single');
@@ -5385,6 +5756,17 @@ window.EditorController = class EditorController {
     };
 
     // Photomath Cursor Navigation & S⇔D Fraction Toggle
+    if (btnAiToCalc) {
+      btnAiToCalc.addEventListener('click', () => {
+        if (!lastAiNumericResult) return;
+        const num = parseFloat(lastAiNumericResult);
+        if (!isNaN(num)) lastAns = num;
+        setAstFromString(lastAiNumericResult);
+        isEvaluated = true;
+        updateDisplay('AI =');
+        switchCalcTab(tabCalc);
+      });
+    }
     if (btnCalcFrac) {
       btnCalcFrac.addEventListener('click', (e) => {
         e.preventDefault();

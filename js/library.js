@@ -341,6 +341,7 @@ window.LibraryController = class LibraryController {
         </div>
         ${nb.favorite ? '<i class="fa-solid fa-star fav-badge"></i>' : ''}
         ${(nb.template === 'pdf' || nb.coverIcon === 'fa-file-pdf') ? '<div class="cover-page-badge"><i class="fa-solid fa-file-pdf"></i> PDF</div>' : ''}
+        ${nb.template === 'html' ? '<div class="cover-page-badge" style="background:rgba(99,102,241,0.92);"><i class="fa-solid fa-code"></i> HTML</div>' : ''}
       `;
     }
   }
@@ -1070,6 +1071,50 @@ window.LibraryController = class LibraryController {
         }
       }
     });
+
+    // ── Import Interactive HTML Book ─────────────────────────────────────────
+    const htmlFileInput = document.getElementById('html-file-input');
+    const btnImportHtml = document.getElementById('btn-import-html');
+    if (btnImportHtml && htmlFileInput) {
+      btnImportHtml.addEventListener('click', () => htmlFileInput.click());
+      htmlFileInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        let lastNb = null;
+        for (const file of files) {
+          try {
+            const htmlText = await file.text();
+            const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            const rawTitle = titleMatch ? titleMatch[1].trim() : '';
+            const title = rawTitle || file.name.replace(/\.(html|htm)$/i, '') || 'HTML Document';
+            const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+            const htmlAssetId = `asset-${id}-html`;
+
+            await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+            const nb = {
+              id,
+              title,
+              template: 'html',
+              htmlAssetId,
+              coverColor: '#4F46E5',
+              coverIcon: 'fa-code',
+              groupId: (this.currentFilter && !['all', 'favorites', 'trash'].includes(this.currentFilter)) ? this.currentFilter : null,
+              pageCount: 1,
+              pages: [{ id: 'p-1', template: 'html', strokes: [] }],
+              createdAt: Date.now(),
+              updatedAt: Date.now()
+            };
+            await window.Storage.saveNotebook(nb);
+            lastNb = nb;
+          } catch (err) {
+            this.showCustomDialog('เกิดข้อผิดพลาด', 'ไม่สามารถนำเข้าไฟล์ HTML ได้: ' + err.message);
+          }
+        }
+        htmlFileInput.value = '';
+        this.loadLibrary();
+        if (lastNb) this.app.openNotebook(lastNb.id);
+      });
+    }
 
     // Close Context Menu when clicking outside
     document.addEventListener('click', (e) => {
