@@ -2603,10 +2603,12 @@
 .calc-input {
   font-size: 30px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.45;
   word-break: break-all;
   color: #FFFFFF;
-  margin-top: 4px;
+  margin-top: 2px;
+  padding-top: 0.48em;
+  padding-bottom: 0.12em;
   letter-spacing: -0.5px;
   text-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
   overflow-x: auto;
@@ -2691,6 +2693,20 @@
   transform: scale(0.92);
 }
 
+.calc-frac-btn {
+  width: auto;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.calc-frac-btn.active {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: #38BDF8;
+  color: #38BDF8;
+}
+
 .calc-live-preview {
   font-size: 15px;
   font-weight: 600;
@@ -2710,10 +2726,10 @@
 .calc-btn sup,
 .calc-input sup,
 .calc-history sup {
-  font-size: 0.65em;
+  font-size: 0.62em;
   position: relative;
-  top: -0.45em;
-  line-height: 0;
+  top: -0.32em;
+  line-height: 1;
   margin-left: 1px;
   display: inline-block;
 }

@@ -4373,6 +4373,7 @@ window.EditorController = class EditorController {
     const previewEl = document.getElementById('calc-live-preview');
     const btnCalcLeft = document.getElementById('btn-calc-left');
     const btnCalcRight = document.getElementById('btn-calc-right');
+    const btnCalcFrac = document.getElementById('btn-calc-frac');
 
     let rootNodes = [];
     let cursorStack = [{ node: null, field: null, list: rootNodes, index: 0 }];
@@ -4380,7 +4381,42 @@ window.EditorController = class EditorController {
     let isDegMode = true; // DEG (true) vs RAD (false)
     let isShiftActive = false;
     let isSciMode = false;
+    let isFractionMode = false;
     let isEvaluated = false;
+
+    const toFraction = (val, maxDen = 10000) => {
+      if (typeof val !== 'number' || !isFinite(val) || isNaN(val)) return null;
+      if (Math.abs(val - Math.round(val)) < 1e-11) return String(Math.round(val));
+      const sign = val < 0 ? '-' : '';
+      const x = Math.abs(val);
+      let h1 = 1, h2 = 0, k1 = 0, k2 = 1;
+      let b = x;
+      for (let i = 0; i < 32; i++) {
+        const a = Math.floor(b);
+        const h = a * h1 + h2;
+        const k = a * k1 + k2;
+        if (k > maxDen) break;
+        h2 = h1; h1 = h;
+        k2 = k1; k1 = k;
+        if (Math.abs(x - h1 / k1) < 1e-9) {
+          return k1 === 1 ? `${sign}${h1}` : `${sign}${h1}/${k1}`;
+        }
+        const rem = b - a;
+        if (rem < 1e-12) break;
+        b = 1 / rem;
+      }
+      return null;
+    };
+
+    const formatNumberResult = (res) => {
+      if (typeof res !== 'number') return String(res);
+      if (isFractionMode) {
+        const frac = toFraction(res);
+        if (frac !== null) return frac;
+      }
+      if (isSciMode) return formatSci(res);
+      return String(res);
+    };
 
     const getCur = () => cursorStack[cursorStack.length - 1];
 
@@ -4400,7 +4436,6 @@ window.EditorController = class EditorController {
         const ch = s[i];
         if (ch === '-') nodes.push({ type: 'char', value: '−' });
         else if (ch === '*') nodes.push({ type: 'char', value: '×' });
-        else if (ch === '/') nodes.push({ type: 'char', value: '÷' });
         else nodes.push({ type: 'char', value: ch });
       }
       resetAst(nodes);
@@ -4520,7 +4555,7 @@ window.EditorController = class EditorController {
         const nextIdx = i + 1;
 
         if (n.type === 'char') {
-          const disp = n.value === '*' ? '×' : (n.value === '/' ? '÷' : n.value);
+          const disp = n.value === '*' ? '×' : n.value;
           html += `<span class="calc-tok" data-lid="${lid}" data-idx="${nextIdx}">${disp}</span>`;
         } else if (n.type === 'sup') {
           const subStack = [...stackPrefix, { node: n, field: 'exp', list: n.exp, index: 0 }];
@@ -4619,7 +4654,7 @@ window.EditorController = class EditorController {
         previewEl.textContent = '';
         previewEl.classList.add('is-error');
       } else {
-        const disp = isSciMode && typeof res === 'number' ? formatSci(res) : String(res);
+        const disp = formatNumberResult(res);
         previewEl.textContent = `= ${disp}`;
         previewEl.classList.remove('is-error');
       }
@@ -5288,10 +5323,7 @@ window.EditorController = class EditorController {
             setAstFromString('Error');
           } else {
             lastAns = result;
-            if (isSciMode && typeof result === 'number') {
-              result = formatSci(result);
-            }
-            setAstFromString(String(result));
+            setAstFromString(formatNumberResult(result));
           }
           isEvaluated = true;
           updateDisplay(historyText);
@@ -5299,7 +5331,22 @@ window.EditorController = class EditorController {
       }
     };
 
-    // Photomath Cursor Navigation (Buttons, Tap-to-position, Keyboard)
+    // Photomath Cursor Navigation & S⇔D Fraction Toggle
+    if (btnCalcFrac) {
+      btnCalcFrac.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof playFeedback === 'function') playFeedback('toggle');
+        isFractionMode = !isFractionMode;
+        btnCalcFrac.classList.toggle('active', isFractionMode);
+        if (isEvaluated) {
+          const curVal = evaluateExpression(serializeNodes(rootNodes));
+          if (curVal !== 'Error' && typeof curVal === 'number') {
+            setAstFromString(formatNumberResult(curVal));
+          }
+        }
+        updateDisplay();
+      });
+    }
     if (btnCalcLeft) {
       btnCalcLeft.addEventListener('click', (e) => {
         e.preventDefault();
