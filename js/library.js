@@ -556,7 +556,14 @@ window.LibraryController = class LibraryController {
 
       btnSendBugLocal.addEventListener('click', () => {
         const saved = localStorage.getItem('farmnotes_bug_server_url');
-        bugServerInput.value = saved || (window.location.port === '8787' ? window.location.origin : 'http://localhost:8787');
+        const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        if (saved && !( !isLocalHost && saved.includes('localhost') )) {
+          bugServerInput.value = saved;
+        } else if (window.location.port === '8787') {
+          bugServerInput.value = window.location.origin;
+        } else {
+          bugServerInput.value = isLocalHost ? 'http://localhost:8787' : '';
+        }
         bugStatus.textContent = '';
         bugStatus.style.color = '#0EA5E9';
         bugModal.classList.remove('hidden');
