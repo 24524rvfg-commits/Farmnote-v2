@@ -2708,14 +2708,60 @@
 }
 
 .calc-live-preview {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: #38BDF8;
   opacity: 0.92;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  scrollbar-width: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.calc-live-preview::-webkit-scrollbar {
+  display: none;
+}
+
+.calc-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 3px;
+  line-height: 1.05;
+  font-size: 0.72em;
+}
+
+.calc-live-preview .calc-frac {
+  font-size: 0.78em;
+  margin: 0 2px;
+}
+
+.calc-frac-num {
+  padding: 0 5px 2px;
+  border-bottom: 2px solid currentColor;
+  min-width: 1em;
+  text-align: center;
+  display: block;
+}
+
+.calc-live-preview .calc-frac-num {
+  border-bottom-width: 1.5px;
+  padding: 0 4px 1px;
+}
+
+.calc-frac-den {
+  padding: 2px 5px 0;
+  min-width: 1em;
+  text-align: center;
+  display: block;
+}
+
+.calc-live-preview .calc-frac-den {
+  padding: 1px 4px 0;
 }
 
 .calc-live-preview.is-error {

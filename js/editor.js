@@ -4431,6 +4431,18 @@ window.EditorController = class EditorController {
         resetAst([]);
         return;
       }
+      const fracMatch = s.match(/^(-?)(\d+)\/(\d+)$/);
+      if (fracMatch) {
+        const nodes = [];
+        if (fracMatch[1]) nodes.push({ type: 'char', value: '−' });
+        nodes.push({
+          type: 'frac',
+          num: fracMatch[2].split('').map(c => ({ type: 'char', value: c })),
+          den: fracMatch[3].split('').map(c => ({ type: 'char', value: c }))
+        });
+        resetAst(nodes);
+        return;
+      }
       const nodes = [];
       for (let i = 0; i < s.length; i++) {
         const ch = s[i];
@@ -4446,6 +4458,7 @@ window.EditorController = class EditorController {
       return nodes.map(n => {
         if (n.type === 'char') return n.value;
         if (n.type === 'sup') return `^(${serializeNodes(n.exp)})`;
+        if (n.type === 'frac') return `((${serializeNodes(n.num)})/(${serializeNodes(n.den)}))`;
         if (n.type === 'sqrt') return `sqrt(${serializeNodes(n.body)})`;
         if (n.type === 'yroot') return `(${serializeNodes(n.deg)}) yroot (${serializeNodes(n.body)})`;
         if (n.type === 'fn') return `${n.name}(${serializeNodes(n.body)})`;
@@ -4462,6 +4475,7 @@ window.EditorController = class EditorController {
           const inner = serializePretty(n.exp);
           return `^(${inner})`;
         }
+        if (n.type === 'frac') return `${serializePretty(n.num)}/${serializePretty(n.den)}`;
         if (n.type === 'sqrt') return `sqrt(${serializePretty(n.body)})`;
         if (n.type === 'yroot') return `${serializePretty(n.deg) || 'y'} yroot ${serializePretty(n.body)}`;
         if (n.type === 'fn') return `${n.name}(${serializePretty(n.body)})`;
@@ -4585,6 +4599,10 @@ window.EditorController = class EditorController {
         } else if (n.type === 'paren') {
           const subStack = [...stackPrefix, { node: n, field: 'body', list: n.body, index: 0 }];
           html += `<span class="calc-paren-wrap" data-lid="${lid}" data-idx="${nextIdx}">(${renderNodeList(n.body, subStack, showCursor)})</span>`;
+        } else if (n.type === 'frac') {
+          const numStack = [...stackPrefix, { node: n, field: 'num', list: n.num, index: 0 }];
+          const denStack = [...stackPrefix, { node: n, field: 'den', list: n.den, index: 0 }];
+          html += `<span class="calc-frac" data-lid="${lid}" data-idx="${nextIdx}"><span class="calc-frac-num">${renderNodeList(n.num, numStack, showCursor)}</span><span class="calc-frac-den">${renderNodeList(n.den, denStack, showCursor)}</span></span>`;
         }
       }
       return html;
@@ -4655,7 +4673,12 @@ window.EditorController = class EditorController {
         previewEl.classList.add('is-error');
       } else {
         const disp = formatNumberResult(res);
-        previewEl.textContent = `= ${disp}`;
+        const fm = String(disp).match(/^(-?)(\d+)\/(\d+)$/);
+        if (fm) {
+          previewEl.innerHTML = `<span>=</span>${fm[1] ? '<span>−</span>' : ''}<span class="calc-frac"><span class="calc-frac-num">${fm[2]}</span><span class="calc-frac-den">${fm[3]}</span></span>`;
+        } else {
+          previewEl.textContent = `= ${disp}`;
+        }
         previewEl.classList.remove('is-error');
       }
     };
@@ -4971,6 +4994,9 @@ window.EditorController = class EditorController {
         } else if (prev.type === 'yroot') {
           cur.index--;
           cursorStack.push({ node: prev, field: 'body', list: prev.body, index: prev.body.length });
+        } else if (prev.type === 'frac') {
+          cur.index--;
+          cursorStack.push({ node: prev, field: 'den', list: prev.den, index: prev.den.length });
         } else {
           const field = prev.type === 'sup' ? 'exp' : 'body';
           cur.index--;
@@ -4981,6 +5007,10 @@ window.EditorController = class EditorController {
           cur.field = 'deg';
           cur.list = cur.node.deg;
           cur.index = cur.node.deg.length;
+        } else if (cur.node && cur.node.type === 'frac' && cur.field === 'den') {
+          cur.field = 'num';
+          cur.list = cur.node.num;
+          cur.index = cur.node.num.length;
         } else {
           cursorStack.pop();
         }
@@ -4999,6 +5029,8 @@ window.EditorController = class EditorController {
           cur.index++;
         } else if (next.type === 'yroot') {
           cursorStack.push({ node: next, field: 'deg', list: next.deg, index: 0 });
+        } else if (next.type === 'frac') {
+          cursorStack.push({ node: next, field: 'num', list: next.num, index: 0 });
         } else {
           const field = next.type === 'sup' ? 'exp' : 'body';
           cursorStack.push({ node: next, field, list: next[field], index: 0 });
@@ -5007,6 +5039,10 @@ window.EditorController = class EditorController {
         if (cur.node && cur.node.type === 'yroot' && cur.field === 'deg') {
           cur.field = 'body';
           cur.list = cur.node.body;
+          cur.index = 0;
+        } else if (cur.node && cur.node.type === 'frac' && cur.field === 'num') {
+          cur.field = 'den';
+          cur.list = cur.node.den;
           cur.index = 0;
         } else {
           cursorStack.pop();
@@ -5036,6 +5072,15 @@ window.EditorController = class EditorController {
             const field = prev.body.length > 0 ? 'body' : 'deg';
             cursorStack.push({ node: prev, field, list: prev[field], index: prev[field].length });
           }
+        } else if (prev.type === 'frac') {
+          if (prev.num.length === 0 && prev.den.length === 0) {
+            cur.list.splice(cur.index - 1, 1);
+            cur.index--;
+          } else {
+            cur.index--;
+            const field = prev.den.length > 0 ? 'den' : 'num';
+            cursorStack.push({ node: prev, field, list: prev[field], index: prev[field].length });
+          }
         } else {
           const field = prev.type === 'sup' ? 'exp' : 'body';
           if (prev[field].length === 0) {
@@ -5057,6 +5102,14 @@ window.EditorController = class EditorController {
             const merged = [...curFrame.node.deg, ...curFrame.node.body];
             parent.list.splice(nodeIdx, 1, ...merged);
             parent.index = nodeIdx + curFrame.node.deg.length;
+          }
+        } else if (curFrame.node.type === 'frac') {
+          if (curFrame.field === 'den' && curFrame.node.num.length > 0 && curFrame.list.length === 0) {
+            cursorStack.push({ node: curFrame.node, field: 'num', list: curFrame.node.num, index: curFrame.node.num.length });
+          } else {
+            const merged = [...curFrame.node.num, ...curFrame.node.den];
+            parent.list.splice(nodeIdx, 1, ...merged);
+            parent.index = nodeIdx + curFrame.node.num.length;
           }
         } else {
           const inner = curFrame.list;
