@@ -4452,7 +4452,7 @@ window.EditorController = class EditorController {
       html = html.replace(/\byroot\s*/g, '<sup>y</sup>√');
 
       // Convert ^(expr) or ^digits or ^symbol to <sup>expr</sup>
-      html = html.replace(/\^(\([^\)]+\)|-?\d+(\.\d+)?|[a-zA-Z]+)/g, (match, p1) => {
+      html = html.replace(/\^(\([^\)]+\)|[−-]?\d+(\.\d+)?|[−-]?(?:π|e|ANS|[a-zA-Z]+))/g, (match, p1) => {
         let clean = p1.startsWith('(') && p1.endsWith(')') ? p1.slice(1, -1) : p1;
         return `<sup>${clean}</sup>`;
       });
@@ -4488,11 +4488,12 @@ window.EditorController = class EditorController {
     };
 
     const evaluateExpression = () => {
-      if (!expr) return '0';
+      if (!expr || expr === 'Error') return '0';
       let s = expr.trim();
 
       // 1. Remove trailing operators if present e.g. "5 + " -> "5"
       s = s.replace(/[\+\−\-\×\*\÷\/\^]+$/, '').trim();
+      s = s.replace(/\byroot\s*$/, '').trim();
       if (!s) return '0';
 
       // 2. Auto-close any unclosed parentheses e.g. "sin(5" -> "sin(5)"
@@ -4502,74 +4503,250 @@ window.EditorController = class EditorController {
         s += ')'.repeat(openCount - closeCount);
       }
 
-      // 3. Replace yroot e.g. "4 yroot 16" -> "Math.pow(16, 1/4)"
-      s = s.replace(/(\d+(\.\d+)?|\([^\)]+\))\s*yroot\s*(\d+(\.\d+)?|\([^\)]+\))/g, (m, y, yDec, x) => {
-        return `Math.pow(${x}, 1/(${y}))`;
-      });
-      s = s.replace(/\byroot\s*(\d+(\.\d+)?|\([^\)]+\))/g, (m, x) => {
-        return `Math.sqrt(${x})`;
-      });
+      // Normalize display operators to standard tokens
+      s = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
 
-      s = s.replace(/\bANS\b/g, `(${lastAns})`);
-      s = s.replace(/π/g, 'Math.PI');
-      s = s.replace(/\be\b/g, 'Math.E');
-      s = s.replace(/×/g, '*');
-      s = s.replace(/÷/g, '/');
-      s = s.replace(/−/g, '-');
-      s = s.replace(/%/g, '/100');
-      s = s.replace(/\^/g, '**');
-
-      // Factorial replacement e.g. 5! or (3+2)!
-      s = s.replace(/(\d+(\.\d+)?|\([^\)]+\))!/g, (match, p1) => `_fact(${p1})`);
-
-      // Trig & inverse trig replacement
-      if (isDegMode) {
-        s = s.replace(/\bsin\(/g, '_sinDeg(');
-        s = s.replace(/\bcos\(/g, '_cosDeg(');
-        s = s.replace(/\btan\(/g, '_tanDeg(');
-        s = s.replace(/\basin\(/g, '_asinDeg(');
-        s = s.replace(/\bacos\(/g, '_acosDeg(');
-        s = s.replace(/\batan\(/g, '_atanDeg(');
-      } else {
-        s = s.replace(/\bsin\(/g, 'Math.sin(');
-        s = s.replace(/\bcos\(/g, 'Math.cos(');
-        s = s.replace(/\btan\(/g, 'Math.tan(');
-        s = s.replace(/\basin\(/g, 'Math.asin(');
-        s = s.replace(/\bacos\(/g, 'Math.acos(');
-        s = s.replace(/\batan\(/g, 'Math.atan(');
+      // Tokenizer
+      const tokens = [];
+      let idx = 0;
+      while (idx < s.length) {
+        const ch = s[idx];
+        if (/\s/.test(ch)) {
+          idx++;
+          continue;
+        }
+        if (/\d/.test(ch) || (ch === '.' && idx + 1 < s.length && /\d/.test(s[idx + 1]))) {
+          let numStr = '';
+          while (idx < s.length && /[\d.]/.test(s[idx])) {
+            numStr += s[idx++];
+          }
+          tokens.push({ type: 'NUM', value: parseFloat(numStr) });
+          continue;
+        }
+        if (ch === 'π') {
+          tokens.push({ type: 'CONST', value: Math.PI });
+          idx++;
+          continue;
+        }
+        if (/[a-zA-Z]/.test(ch)) {
+          let id = '';
+          while (idx < s.length && /[a-zA-Z]/.test(s[idx])) {
+            id += s[idx++];
+          }
+          if (id === 'ANS') {
+            tokens.push({ type: 'NUM', value: Number(lastAns) || 0 });
+          } else if (id === 'e') {
+            tokens.push({ type: 'CONST', value: Math.E });
+          } else {
+            tokens.push({ type: 'ID', value: id });
+          }
+          continue;
+        }
+        if ('+-*/^!%()'.includes(ch)) {
+          tokens.push({ type: ch, value: ch });
+          idx++;
+          continue;
+        }
+        return 'Error';
       }
 
-      s = s.replace(/\blog\(/g, 'Math.log10(');
-      s = s.replace(/\bln\(/g, 'Math.log(');
-      s = s.replace(/\bsqrt\(/g, 'Math.sqrt(');
-      s = s.replace(/\bcbrt\(/g, 'Math.cbrt(');
+      if (tokens.length === 0) return '0';
+
+      let pos = 0;
+      const peek = () => tokens[pos] || null;
+      const consume = () => tokens[pos++];
 
       const _fact = (n) => {
-        let num = Math.floor(parseFloat(n));
-        if (num < 0) return NaN;
+        if (!isFinite(n) || n < 0 || Math.abs(n - Math.round(n)) > 1e-9) return NaN;
+        const num = Math.round(n);
+        if (num > 170) return Infinity;
         if (num === 0 || num === 1) return 1;
         let r = 1;
         for (let i = 2; i <= num; i++) r *= i;
         return r;
       };
+
       const _toRad = (deg) => deg * Math.PI / 180;
       const _toDeg = (rad) => rad * 180 / Math.PI;
+      const _sinDeg = (x) => {
+        const mod = ((x % 180) + 180) % 180;
+        if (Math.abs(mod) < 1e-12 || Math.abs(mod - 180) < 1e-12) return 0;
+        return Math.sin(_toRad(x));
+      };
+      const _cosDeg = (x) => {
+        const mod = (((x - 90) % 180) + 180) % 180;
+        if (Math.abs(mod) < 1e-12 || Math.abs(mod - 180) < 180 && Math.abs(mod - 180) < 1e-12) return 0;
+        return Math.cos(_toRad(x));
+      };
+      const _tanDeg = (x) => {
+        const mod90 = (((x - 90) % 180) + 180) % 180;
+        if (Math.abs(mod90) < 1e-12 || Math.abs(mod90 - 180) < 1e-12) return NaN;
+        const mod180 = ((x % 180) + 180) % 180;
+        if (Math.abs(mod180) < 1e-12 || Math.abs(mod180 - 180) < 1e-12) return 0;
+        return Math.tan(_toRad(x));
+      };
 
-      const _sinDeg = (x) => Math.sin(_toRad(x));
-      const _cosDeg = (x) => Math.cos(_toRad(x));
-      const _tanDeg = (x) => Math.tan(_toRad(x));
-      const _asinDeg = (x) => _toDeg(Math.asin(x));
-      const _acosDeg = (x) => _toDeg(Math.acos(x));
-      const _atanDeg = (x) => _toDeg(Math.atan(x));
+      const safePow = (base, exp) => {
+        if (isNaN(base) || isNaN(exp)) return NaN;
+        if (base === 0 && exp < 0) return NaN;
+        if (base < 0 && Math.abs(exp - Math.round(exp)) > 1e-12) {
+          const oddDenoms = [3, 5, 7, 9, 11, 13, 15];
+          for (const q of oddDenoms) {
+            const p = Math.round(exp * q);
+            if (Math.abs(exp - p / q) < 1e-12) {
+              const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+              const g = gcd(Math.abs(p), q);
+              const rq = q / g;
+              const rp = p / g;
+              if (rq % 2 === 1) {
+                return (Math.abs(rp) % 2 === 1 ? -1 : 1) * Math.pow(-base, rp / rq);
+              }
+            }
+          }
+          return NaN;
+        }
+        return Math.pow(base, exp);
+      };
+
+      const safeRoot = (y, x) => {
+        if (isNaN(y) || isNaN(x) || y === 0) return NaN;
+        if (x < 0) {
+          if (Math.abs(y - Math.round(y)) < 1e-12 && Math.abs(Math.round(y)) % 2 === 1) {
+            return -Math.pow(-x, 1 / Math.round(y));
+          }
+          return NaN;
+        }
+        return Math.pow(x, 1 / y);
+      };
+
+      const canStartPrimary = (tok) => {
+        if (!tok) return false;
+        if (tok.type === 'NUM' || tok.type === 'CONST' || tok.type === '(') return true;
+        if (tok.type === 'ID' && tok.value !== 'yroot') return true;
+        return false;
+      };
+
+      const parseExpr = () => {
+        let left = parseTerm();
+        while (peek() && (peek().type === '+' || peek().type === '-')) {
+          const op = consume().type;
+          const right = parseTerm();
+          left = op === '+' ? left + right : left - right;
+        }
+        return left;
+      };
+
+      const parseTerm = () => {
+        let left = parseUnary();
+        while (peek()) {
+          const t = peek();
+          if (t.type === '*' || t.type === '/') {
+            consume();
+            const right = parseUnary();
+            if (t.type === '/') {
+              if (right === 0) return NaN;
+              left = left / right;
+            } else {
+              left = left * right;
+            }
+          } else if (canStartPrimary(t)) {
+            const right = parseUnary();
+            left = left * right;
+          } else {
+            break;
+          }
+        }
+        return left;
+      };
+
+      const parseUnary = () => {
+        const t = peek();
+        if (t && (t.type === '+' || t.type === '-')) {
+          consume();
+          const val = parseUnary();
+          return t.type === '-' ? -val : val;
+        }
+        return parsePower();
+      };
+
+      const parsePower = () => {
+        const left = parsePostfix();
+        const t = peek();
+        if (t && t.type === '^') {
+          consume();
+          const right = parseUnary();
+          return safePow(left, right);
+        }
+        if (t && t.type === 'ID' && t.value === 'yroot') {
+          consume();
+          const right = parseUnary();
+          return safeRoot(left, right);
+        }
+        return left;
+      };
+
+      const parsePostfix = () => {
+        let val = parsePrimary();
+        while (peek() && (peek().type === '!' || peek().type === '%')) {
+          const op = consume().type;
+          if (op === '!') val = _fact(val);
+          else val = val / 100;
+        }
+        return val;
+      };
+
+      const parsePrimary = () => {
+        const t = peek();
+        if (!t) throw new Error('Unexpected end');
+        if (t.type === 'NUM' || t.type === 'CONST') {
+          consume();
+          return t.value;
+        }
+        if (t.type === '(') {
+          consume();
+          const val = parseExpr();
+          if (peek() && peek().type === ')') consume();
+          return val;
+        }
+        if (t.type === 'ID') {
+          const name = consume().value;
+          if (name === 'yroot') {
+            return Math.sqrt(parseUnary());
+          }
+          let arg;
+          if (peek() && peek().type === '(') {
+            consume();
+            arg = parseExpr();
+            if (peek() && peek().type === ')') consume();
+          } else {
+            arg = parseUnary();
+          }
+          switch (name) {
+            case 'sin': return isDegMode ? _sinDeg(arg) : Math.sin(arg);
+            case 'cos': return isDegMode ? _cosDeg(arg) : Math.cos(arg);
+            case 'tan': return isDegMode ? _tanDeg(arg) : Math.tan(arg);
+            case 'asin': return isDegMode ? _toDeg(Math.asin(arg)) : Math.asin(arg);
+            case 'acos': return isDegMode ? _toDeg(Math.acos(arg)) : Math.acos(arg);
+            case 'atan': return isDegMode ? _toDeg(Math.atan(arg)) : Math.atan(arg);
+            case 'log': return Math.log10(arg);
+            case 'ln': return Math.log(arg);
+            case 'sqrt': return Math.sqrt(arg);
+            case 'cbrt': return Math.cbrt(arg);
+            default: throw new Error('Unknown fn: ' + name);
+          }
+        }
+        throw new Error('Unexpected token: ' + t.type);
+      };
 
       try {
-        const fn = new Function('_fact', '_sinDeg', '_cosDeg', '_tanDeg', '_asinDeg', '_acosDeg', '_atanDeg', `return ${s};`);
-        let res = fn(_fact, _sinDeg, _cosDeg, _tanDeg, _asinDeg, _acosDeg, _atanDeg);
+        const res = parseExpr();
+        if (pos < tokens.length) return 'Error';
         if (typeof res === 'number') {
           if (isNaN(res) || !isFinite(res)) return 'Error';
-          return Math.round(res * 1e10) / 1e10;
+          const clean = parseFloat(res.toPrecision(12));
+          return Object.is(clean, -0) ? 0 : clean;
         }
-        return res;
+        return 'Error';
       } catch (err) {
         return 'Error';
       }
@@ -4592,17 +4769,51 @@ window.EditorController = class EditorController {
       else if (action === 'sci') feedbackType = 'toggle';
       if (typeof playFeedback === 'function') playFeedback(feedbackType);
 
-      if (isEvaluated && (val || insert || fn)) {
-        if (val || insert) expr = '0';
+      if (expr === 'Error' && action !== 'clear') {
+        expr = '0';
         isEvaluated = false;
       }
 
+      const postfixFns = ['sqr', 'cube', 'fact', 'inv', 'yroot'];
+      if (isEvaluated) {
+        if (val !== undefined) {
+          expr = '0';
+          isEvaluated = false;
+        } else if (insert !== undefined) {
+          if (insert === '^') {
+            if (/^[−-]\d/.test(expr)) expr = `(${expr.replace(/^−/, '-')})`;
+          } else {
+            expr = '0';
+          }
+          isEvaluated = false;
+        } else if (fn !== undefined) {
+          const activeFn = isShiftActive && shiftFn ? shiftFn : fn;
+          if (postfixFns.includes(activeFn)) {
+            if (/^[−-]\d/.test(expr) && activeFn !== 'yroot') {
+              expr = `(${expr.replace(/^−/, '-')})`;
+            }
+          } else {
+            expr = '0';
+          }
+          isEvaluated = false;
+        }
+      }
+
       if (val !== undefined) {
-        if (expr === '0') expr = val === '.' ? '0.' : val;
-        else expr += val;
+        const negParenMatch = expr.match(/\(-(\d*\.?\d*)\)$/);
+        if (negParenMatch) {
+          if (val === '.' && negParenMatch[1].includes('.')) return;
+          expr = expr.slice(0, -1) + val + ')';
+        } else if (expr === '0') {
+          expr = val === '.' ? '0.' : val;
+        } else if (expr === '-' || expr === '−') {
+          expr = expr + (val === '.' ? '0.' : val);
+        } else {
+          expr += val;
+        }
         updateDisplay();
       } else if (insert !== undefined) {
-        if (expr === '0' && insert !== '(') expr = insert;
+        if (expr === '0' && insert !== '(' && insert !== '^') expr = insert;
         else expr += insert;
         updateDisplay();
       } else if (fn !== undefined) {
@@ -4633,28 +4844,71 @@ window.EditorController = class EditorController {
           isEvaluated = false;
           updateDisplay('');
         } else if (action === 'backspace') {
-          if (expr.length > 1) {
+          if (expr.endsWith(' yroot ')) {
+            expr = expr.slice(0, -7) || '0';
+          } else if (/ (?:[\+\−\×\÷]) $/.test(expr)) {
+            expr = expr.slice(0, -3) || '0';
+          } else if (expr.length > 1) {
             expr = expr.slice(0, -1);
           } else {
             expr = '0';
           }
           updateDisplay();
         } else if (action === 'percent') {
+          isEvaluated = false;
           expr += '%';
           updateDisplay();
         } else if (['add', 'subtract', 'multiply', 'divide'].includes(action)) {
           isEvaluated = false;
           const opsMap = { add: ' + ', subtract: ' − ', multiply: ' × ', divide: ' ÷ ' };
-          
-          if (/[\+\−\-\×\*\÷\/]\s*$/.test(expr.trim())) {
-            expr = expr.trim().replace(/[\+\−\-\×\*\÷\/]\s*$/, '') + opsMap[action];
+
+          if (action === 'subtract') {
+            if (expr === '0') {
+              expr = '−';
+            } else if (/[\^\(]$/.test(expr) || /\byroot\s*$/.test(expr)) {
+              expr += '−';
+            } else if (/[\^\(][−-]$/.test(expr) || expr === '−' || expr === '-') {
+              // Already negative unary sign after ^, (, or at start
+            } else if (/[\+\−\-\×\*\÷\/]\s*$/.test(expr.trim())) {
+              expr = expr.trim().replace(/[\+\−\-\×\*\÷\/]\s*$/, '') + opsMap[action];
+            } else {
+              expr += opsMap[action];
+            }
           } else {
-            expr += opsMap[action];
+            if (expr === '−' || expr === '-' || /[\^\(][−-]?$/.test(expr.trim())) {
+              // Do not replace unary minus / open paren / power with binary +, *, /
+            } else if (/[\+\−\-\×\*\÷\/]\s*$/.test(expr.trim())) {
+              expr = expr.trim().replace(/[\+\−\-\×\*\÷\/]\s*$/, '') + opsMap[action];
+            } else {
+              expr += opsMap[action];
+            }
           }
           updateDisplay();
         } else if (action === 'toggle-sign') {
-          if (expr.startsWith('-')) expr = expr.slice(1);
-          else expr = '-' + expr;
+          if (expr === '0') {
+            expr = '−';
+          } else if (expr === '−' || expr === '-') {
+            expr = '0';
+          } else if (isEvaluated) {
+            if (expr.startsWith('−') || expr.startsWith('-')) expr = expr.slice(1);
+            else expr = '-' + expr;
+          } else if (/\(-([^()]+)\)$/.test(expr)) {
+            expr = expr.replace(/\(-([^()]+)\)$/, '$1');
+          } else if (/\(-$/.test(expr)) {
+            expr = expr.slice(0, -2) || '0';
+          } else if (/[\^\(][−-]$/.test(expr)) {
+            expr = expr.slice(0, -1);
+          } else if (/^[−-](\d+(?:\.\d+)?|ANS|π|e)$/.test(expr)) {
+            expr = expr.slice(1);
+          } else if (/([\^\(\s]|^)$/.test(expr) && !/(ANS|π|e|\d)$/.test(expr)) {
+            expr += '(-';
+          } else if (/(ANS|π|e|\d+(?:\.\d+)?)$/.test(expr)) {
+            expr = expr.replace(/(ANS|π|e|\d+(?:\.\d+)?)$/, '(-$1)');
+          } else if (expr.startsWith('-')) {
+            expr = expr.slice(1);
+          } else {
+            expr = '-' + expr;
+          }
           updateDisplay();
         } else if (action === 'sci') {
           isSciMode = !isSciMode;
