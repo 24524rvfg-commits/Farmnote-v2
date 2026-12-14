@@ -489,6 +489,174 @@ window.LibraryController = class LibraryController {
       });
     }
 
+    // ── Local Bug Drop (Chromebook -> PC localhost) ───────────────────────────
+    const btnSendBugLocal = document.getElementById('btn-send-bug-local');
+    const bugModal = document.getElementById('bug-local-modal');
+    if (btnSendBugLocal && bugModal) {
+      const btnCloseBug = document.getElementById('btn-close-bug-modal');
+      const btnCancelBug = document.getElementById('btn-bug-cancel');
+      const btnOpenBugWeb = document.getElementById('btn-bug-open-web');
+      const bugServerInput = document.getElementById('bug-server-url');
+      const bugDropZone = document.getElementById('bug-drop-zone');
+      const bugImageInput = document.getElementById('bug-image-input');
+      const bugThumbs = document.getElementById('bug-thumbs');
+      const bugNoteInput = document.getElementById('bug-note-input');
+      const bugStatus = document.getElementById('bug-send-status');
+      const btnBugSubmit = document.getElementById('btn-bug-submit');
+
+      let bugPendingImages = [];
+
+      const normalizeBugServerUrl = (raw) => {
+        let s = (raw || '').trim();
+        if (!s) {
+          if (window.location.port === '8787') return window.location.origin;
+          return 'http://localhost:8787';
+        }
+        if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+        s = s.replace(/\/+$/, '');
+        try {
+          const u = new URL(s);
+          if (!u.port) u.port = '8787';
+          return u.origin;
+        } catch (e) {
+          return s;
+        }
+      };
+
+      const renderBugThumbs = () => {
+        bugThumbs.innerHTML = '';
+        bugPendingImages.forEach((img, idx) => {
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;border:1px solid rgba(148,163,184,0.35);';
+          wrap.innerHTML = `<img src="${img.dataUrl}" style="width:100%;height:100%;object-fit:cover;"><button type="button" style="position:absolute;top:3px;right:3px;width:20px;height:20px;border:none;border-radius:50%;background:rgba(0,0,0,0.75);color:#fff;cursor:pointer;font-size:12px;line-height:1;">×</button>`;
+          wrap.querySelector('button').onclick = () => {
+            bugPendingImages.splice(idx, 1);
+            renderBugThumbs();
+          };
+          bugThumbs.appendChild(wrap);
+        });
+        btnBugSubmit.disabled = bugPendingImages.length === 0;
+      };
+
+      const addBugFiles = (files) => {
+        for (const f of files) {
+          if (!f.type || !f.type.startsWith('image/')) continue;
+          const reader = new FileReader();
+          reader.onload = () => {
+            bugPendingImages.push({ name: f.name || `bug-${Date.now()}.png`, dataUrl: reader.result });
+            renderBugThumbs();
+          };
+          reader.readAsDataURL(f);
+        }
+      };
+
+      const closeBugModal = () => {
+        bugModal.classList.add('hidden');
+      };
+
+      btnSendBugLocal.addEventListener('click', () => {
+        const saved = localStorage.getItem('farmnotes_bug_server_url');
+        bugServerInput.value = saved || (window.location.port === '8787' ? window.location.origin : 'http://localhost:8787');
+        bugStatus.textContent = '';
+        bugStatus.style.color = '#0EA5E9';
+        bugModal.classList.remove('hidden');
+      });
+
+      if (btnCloseBug) btnCloseBug.addEventListener('click', closeBugModal);
+      if (btnCancelBug) btnCancelBug.addEventListener('click', closeBugModal);
+
+      if (bugServerInput) {
+        bugServerInput.addEventListener('change', () => {
+          const norm = normalizeBugServerUrl(bugServerInput.value);
+          bugServerInput.value = norm;
+          try { localStorage.setItem('farmnotes_bug_server_url', norm); } catch (e) {}
+        });
+      }
+
+      if (btnOpenBugWeb) {
+        btnOpenBugWeb.addEventListener('click', () => {
+          const url = normalizeBugServerUrl(bugServerInput.value);
+          bugServerInput.value = url;
+          try { localStorage.setItem('farmnotes_bug_server_url', url); } catch (e) {}
+          window.open(url, '_blank');
+        });
+      }
+
+      if (bugDropZone && bugImageInput) {
+        bugDropZone.addEventListener('click', () => bugImageInput.click());
+        bugImageInput.addEventListener('change', (e) => {
+          addBugFiles(e.target.files);
+          bugImageInput.value = '';
+        });
+        bugDropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          bugDropZone.style.background = 'rgba(14,165,233,0.14)';
+        });
+        bugDropZone.addEventListener('dragleave', () => {
+          bugDropZone.style.background = 'rgba(14,165,233,0.05)';
+        });
+        bugDropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          bugDropZone.style.background = 'rgba(14,165,233,0.05)';
+          addBugFiles(e.dataTransfer.files);
+        });
+      }
+
+      document.addEventListener('paste', (e) => {
+        if (bugModal.classList.contains('hidden')) return;
+        if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) {
+          addBugFiles(e.clipboardData.files);
+        }
+      });
+
+      if (btnBugSubmit) {
+        btnBugSubmit.addEventListener('click', async () => {
+          if (!bugPendingImages.length) return;
+          const serverUrl = normalizeBugServerUrl(bugServerInput.value);
+          bugServerInput.value = serverUrl;
+          try { localStorage.setItem('farmnotes_bug_server_url', serverUrl); } catch (e) {}
+
+          btnBugSubmit.disabled = true;
+          bugStatus.style.color = '#0EA5E9';
+          bugStatus.textContent = 'กำลังส่งภาพเข้าคอม...';
+
+          try {
+            const res = await fetch(`${serverUrl}/api/upload`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                images: bugPendingImages,
+                note: (bugNoteInput.value || '').trim(),
+                sourceUrl: window.location.href
+              })
+            });
+            const data = await res.json();
+            if (data && data.ok) {
+              const count = (data.saved || []).length;
+              bugPendingImages = [];
+              bugNoteInput.value = '';
+              renderBugThumbs();
+              bugStatus.style.color = '#10B981';
+              bugStatus.textContent = `ส่งสำเร็จ ${count} รูป! เปิด http://localhost:8787 บนคอมดูได้เลย`;
+              if (window.CustomDialog && window.CustomDialog.toast) {
+                window.CustomDialog.toast(`ส่งภาพเข้าคอมแล้ว ${count} รูป`);
+              }
+            } else {
+              throw new Error((data && data.error) || 'Upload failed');
+            }
+          } catch (err) {
+            bugStatus.style.color = '#EF4444';
+            if (window.location.protocol === 'https:' && !serverUrl.includes('localhost') && !serverUrl.includes('127.0.0.1')) {
+              bugStatus.textContent = 'เบราว์เซอร์บล็อกการส่งจาก HTTPS ไปยัง LAN IP — กดปุ่ม "เปิดเว็บ" ด้านบนเพื่อส่งตรงผ่านหน้า Local ได้เลย';
+            } else {
+              bugStatus.textContent = 'เชื่อมต่อไม่ได้: ตรวจว่าเปิด start-bug-server.bat บนคอมแล้ว และ IP ถูกต้อง';
+            }
+          }
+          btnBugSubmit.disabled = bugPendingImages.length === 0;
+        });
+      }
+    }
+
     // ── Backup Data (Safe Chunked Export) ────────────────────────────────────
     const btnBackup = document.getElementById('btn-backup-data');
     if (btnBackup) {

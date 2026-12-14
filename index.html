@@ -18,11 +18,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <!-- App Stylesheets -->
-  <link rel="stylesheet" href="css/reset.css?v=2.14.35">
-  <link rel="stylesheet" href="css/theme.css?v=2.14.35">
-  <link rel="stylesheet" href="css/library.css?v=2.14.35">
-  <link rel="stylesheet" href="css/editor.css?v=2.14.35">
-  <link rel="stylesheet" href="css/calendar.css?v=2.14.35">
+  <link rel="stylesheet" href="css/reset.css?v=2.14.36">
+  <link rel="stylesheet" href="css/theme.css?v=2.14.36">
+  <link rel="stylesheet" href="css/library.css?v=2.14.36">
+  <link rel="stylesheet" href="css/editor.css?v=2.14.36">
+  <link rel="stylesheet" href="css/calendar.css?v=2.14.36">
 
   <!-- External Libraries: Google Identity Services, PDF.js & pdf-lib -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -32,7 +32,7 @@
   <!-- Auto-Purge Cache & Service Worker on Version Bump (Fixes Chromebook 403 & stale code) -->
   <script>
     (function() {
-      const APP_VER = '2.14.35';
+      const APP_VER = '2.14.36';
       if (localStorage.getItem('farmnotes_app_version') !== APP_VER) {
         localStorage.setItem('farmnotes_app_version', APP_VER);
         if ('caches' in window) {
@@ -156,6 +156,13 @@
                   <div class="menu-item-text">
                     <span class="menu-item-title">ตรวจหาการอัปเดต</span>
                     <span class="menu-item-desc">ล้างแคชและอัปเดตเป็นเวอร์ชันล่าสุด</span>
+                  </div>
+                </button>
+                <button class="header-menu-item" id="btn-send-bug-local">
+                  <i class="fa-solid fa-bug" style="color:#F59E0B;"></i>
+                  <div class="menu-item-text">
+                    <span class="menu-item-title">ส่งภาพบั๊กเข้าคอม (Local)</span>
+                    <span class="menu-item-desc">ส่งภาพหน้าจอเข้า localhost บน PC ทันที</span>
                   </div>
                 </button>
                 <button class="header-menu-item" id="btn-library-fullscreen">
@@ -1298,6 +1305,49 @@
       </div>
     </div>
 
+    <!-- ==================== LOCAL BUG DROP MODAL ==================== -->
+    <div class="modal-backdrop hidden" id="bug-local-modal" style="z-index: 100065;">
+      <div class="modal-card" style="max-width: 460px; width: 92vw; padding: 20px; border-radius: 18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;">
+            <i class="fa-solid fa-bug" style="color:#F59E0B;"></i>
+            <span>ส่งภาพบั๊กเข้าคอม (Localhost)</span>
+          </div>
+          <button type="button" class="btn-icon" id="btn-close-bug-modal" title="ปิด"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;opacity:0.8;">ที่อยู่เซิร์ฟเวอร์บนคอม (IP / Localhost)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="bug-server-url" placeholder="เช่น 192.168.1.50 หรือ http://localhost:8787" style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.06);font-size:13px;" />
+            <button type="button" id="btn-bug-open-web" class="btn-secondary" style="padding:8px 12px;border-radius:10px;font-size:12px;white-space:nowrap;" title="เปิดหน้าเว็บ Local Bug Drop บนแท็บใหม่">
+              <i class="fa-solid fa-arrow-up-right-from-square"></i> เปิดเว็บ
+            </button>
+          </div>
+        </div>
+
+        <div id="bug-drop-zone" style="border:2px dashed rgba(14,165,233,0.5);border-radius:12px;padding:16px;text-align:center;cursor:pointer;background:rgba(14,165,233,0.05);margin-bottom:10px;">
+          <i class="fa-regular fa-images" style="font-size:24px;color:#0EA5E9;margin-bottom:6px;"></i>
+          <div style="font-size:13px;font-weight:600;">แตะเพื่อเพิ่มรูปหน้าจอ (เลือกได้หลายรูป)</div>
+          <div style="font-size:11px;opacity:0.7;margin-top:2px;">หรือกด Ctrl+V วางภาพแคปหน้าจอได้เลย</div>
+          <input type="file" id="bug-image-input" accept="image/*" multiple style="display:none;" />
+        </div>
+
+        <div id="bug-thumbs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;max-height:140px;overflow-y:auto;"></div>
+
+        <textarea id="bug-note-input" placeholder="อธิบายบั๊กสั้นๆ (ไม่บังคับ)..." style="width:100%;min-height:54px;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.06);font-size:13px;resize:vertical;margin-bottom:10px;font-family:inherit;"></textarea>
+
+        <div id="bug-send-status" style="font-size:12px;margin-bottom:10px;min-height:16px;color:#0EA5E9;"></div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="btn-bug-cancel" class="btn-secondary" style="padding:9px 14px;border-radius:10px;">ยกเลิก</button>
+          <button type="button" id="btn-bug-submit" class="btn-primary" style="padding:9px 16px;border-radius:10px;" disabled>
+            <i class="fa-solid fa-paper-plane"></i> ส่งเข้าคอม
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Hidden File Inputs -->
 
     <input type="file" id="pdf-file-input" accept="application/pdf" style="display:none;">
@@ -1310,15 +1360,15 @@
 
   <!-- Standard Application Scripts (No module / Works on file:// protocol!) -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="js/tools.js?v=2.14.35"></script>
-  <script src="js/storage.js?v=2.14.35"></script>
-  <script src="js/canvas.js?v=2.14.35"></script>
-  <script src="js/pdf.js?v=2.14.35"></script>
-  <script src="js/classroom.js?v=2.14.35"></script>
-  <script src="js/calendar.js?v=2.14.35"></script>
-  <script src="js/library.js?v=2.14.35"></script>
-  <script src="js/editor.js?v=2.14.35"></script>
-  <script src="js/app.js?v=2.14.35"></script>
+  <script src="js/tools.js?v=2.14.36"></script>
+  <script src="js/storage.js?v=2.14.36"></script>
+  <script src="js/canvas.js?v=2.14.36"></script>
+  <script src="js/pdf.js?v=2.14.36"></script>
+  <script src="js/classroom.js?v=2.14.36"></script>
+  <script src="js/calendar.js?v=2.14.36"></script>
+  <script src="js/library.js?v=2.14.36"></script>
+  <script src="js/editor.js?v=2.14.36"></script>
+  <script src="js/app.js?v=2.14.36"></script>
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
