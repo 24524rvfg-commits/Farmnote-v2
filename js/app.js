@@ -41,8 +41,128 @@ class App {
       if (window.LifeCalendar && typeof window.LifeCalendar.init === 'function') {
         window.LifeCalendar.init(this);
       }
+
+      // Handle PWA File Handlers ("Open with FarmNotes" on Chromebook/Desktop)
+      if ('launchQueue' in window && typeof window.launchQueue.setConsumer === 'function') {
+        window.launchQueue.setConsumer(async (launchParams) => {
+          if (!launchParams || !launchParams.files || !launchParams.files.length) return;
+          for (const handle of launchParams.files) {
+            try {
+              const file = await handle.getFile();
+              await this.importExternalFile(file);
+            } catch (err) {
+              console.error('launchQueue file import error:', err);
+            }
+          }
+        });
+      }
+
+      // Handle Web Share Target ("Share -> FarmNotes" from LINE / Android / ChromeOS)
+      await this.consumeSharedFiles();
     } catch (err) {
       console.error('App initialization error:', err);
+    }
+  }
+
+  async consumeSharedFiles() {
+    if (!('caches' in window)) return;
+    try {
+      const cache = await caches.open('farmnotes-share-cache');
+      const keys = await cache.keys();
+      if (!keys.length) return;
+
+      for (const req of keys) {
+        const res = await cache.match(req);
+        await cache.delete(req);
+        if (!res) continue;
+        const blob = await res.blob();
+        const encodedName = res.headers.get('X-File-Name') || '';
+        const name = encodedName ? decodeURIComponent(encodedName) : `shared-${Date.now()}`;
+        const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+        await this.importExternalFile(file);
+      }
+      if (window.location.search.includes('shared=1')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch (err) {
+      console.warn('consumeSharedFiles error:', err);
+    }
+  }
+
+  async importExternalFile(file) {
+    if (!file) return;
+    const name = file.name || 'Imported_File';
+    const isHtml = (file.type && file.type.includes('html')) || /\.(html|htm)$/i.test(name);
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(name);
+
+    if (isHtml) {
+      const htmlText = await file.text();
+      const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const rawTitle = titleMatch ? titleMatch[1].trim() : '';
+      const title = rawTitle || name.replace(/\.(html|htm)$/i, '') || 'HTML Document';
+      const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const htmlAssetId = `asset-${id}-html`;
+
+      await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+      const nb = {
+        id,
+        title,
+        template: 'html',
+        htmlAssetId,
+        coverColor: '#4F46E5',
+        coverIcon: 'fa-code',
+        groupId: null,
+        pageCount: 1,
+        pages: [{ id: 'p-1', template: 'html', strokes: [] }],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      await window.Storage.saveNotebook(nb);
+      if (this.libraryController) this.libraryController.loadLibrary();
+      await this.openNotebook(nb.id);
+      if (window.CustomDialog && window.CustomDialog.toast) {
+        window.CustomDialog.toast(`เปิดไฟล์ HTML "${title}" แล้ว!`);
+      }
+      return;
+    }
+
+    if (isPdf && window.PDFEngine && typeof window.PDFEngine.importPDF === 'function') {
+      if (window.CustomDialog && window.CustomDialog.toast) {
+        window.CustomDialog.toast(`กำลังเปิด PDF "${name}"...`);
+      }
+      const nb = await window.PDFEngine.importPDF(file, window.Storage);
+      if (this.libraryController) this.libraryController.loadLibrary();
+      await this.openNotebook(nb.id);
+      return;
+    }
+
+    if (file.type && file.type.startsWith('image/')) {
+      const dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+      const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const nb = {
+        id,
+        title: name.replace(/\.[^.]+$/, '') || 'Shared Image',
+        template: 'blank',
+        coverColor: '#0EA5E9',
+        coverIcon: 'fa-image',
+        groupId: null,
+        pageCount: 1,
+        pages: [{
+          id: 'p-1',
+          template: 'blank',
+          strokes: [],
+          images: [{ id: 'img-' + Date.now(), src: dataUrl, x: 40, y: 40, w: 500, h: 500 }]
+        }],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      await window.Storage.saveNotebook(nb);
+      if (this.libraryController) this.libraryController.loadLibrary();
+      await this.openNotebook(nb.id);
     }
   }
 
