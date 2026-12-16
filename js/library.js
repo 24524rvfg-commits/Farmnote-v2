@@ -1116,6 +1116,26 @@ window.LibraryController = class LibraryController {
       });
     }
 
+    // ── Drag & Drop PDF / HTML / Image directly onto Library Screen ──────────
+    const libScreen = document.getElementById('library-screen');
+    if (libScreen) {
+      libScreen.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+        }
+      });
+      libScreen.addEventListener('drop', async (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+        if (e.target.closest('#bug-local-modal')) return;
+        e.preventDefault();
+        for (const f of Array.from(e.dataTransfer.files)) {
+          if (this.app && typeof this.app.importExternalFile === 'function') {
+            await this.app.importExternalFile(f);
+          }
+        }
+      });
+    }
+
     // Close Context Menu when clicking outside
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#notebook-context-menu') && !e.target.closest('.btn-nb-menu')) {
