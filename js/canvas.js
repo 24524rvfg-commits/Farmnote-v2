@@ -471,11 +471,9 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
-    const newPad = Math.round(Math.max(600, 280 * nextZoom));
-    if (newPad !== paddingTop) {
-      this.viewport.style.paddingTop    = `${newPad}px`;
-      this.viewport.style.paddingBottom = `${newPad}px`;
-    }
+    const { padTop: newPad, padBottom: newPadBottom } = this._getScaledPadding(nextZoom);
+    this.viewport.style.paddingTop    = `${newPad}px`;
+    this.viewport.style.paddingBottom = `${newPadBottom}px`;
 
     // Compute exact scroll position to keep focal point locked under cursor/fingers
     const newScrollX = halfW + Px * nextZoom - focalVpX;
@@ -516,11 +514,9 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
-    const newPad = Math.round(Math.max(600, 280 * nextZoom));
-    if (newPad !== paddingTop) {
-      this.viewport.style.paddingTop    = `${newPad}px`;
-      this.viewport.style.paddingBottom = `${newPad}px`;
-    }
+    const { padTop: newPad, padBottom: newPadBottom } = this._getScaledPadding(nextZoom);
+    this.viewport.style.paddingTop    = `${newPad}px`;
+    this.viewport.style.paddingBottom = `${newPadBottom}px`;
 
     // Current finger midpoint (includes 2-finger panning!)
     const curFocalVpX = currentMidX - viewportRect.left;
@@ -552,17 +548,25 @@ window.CanvasEngine = class CanvasEngine {
 
   // Dynamically expands the gray workspace padding so there's always room to rest palm
   // when zoomed in, while preserving exact scrollTop so the view never jumps.
+  _getScaledPadding(z) {
+    const padTop = Math.round(Math.max(600, 280 * z));
+    const unscaledH = this.pagesListContainer ? (this.pagesListContainer.offsetHeight || 0) : 0;
+    const scaleOverflowY = Math.max(0, unscaledH * (z - 1));
+    const padBottom = Math.round(padTop + scaleOverflowY);
+    return { padTop, padBottom };
+  }
+
   _updateViewportPadding() {
     if (!this.viewport) return;
     const style = window.getComputedStyle(this.viewport);
     const oldPad = parseFloat(style.paddingTop) || 300;
     const z = this.zoom || 1.0;
-    const vertPx = Math.round(Math.max(600, 280 * z));
-    if (vertPx !== oldPad) {
-      this.viewport.style.paddingTop    = `${vertPx}px`;
-      this.viewport.style.paddingBottom = `${vertPx}px`;
-      this.viewport.scrollTop += (vertPx - oldPad);
+    const { padTop, padBottom } = this._getScaledPadding(z);
+    if (padTop !== oldPad) {
+      this.viewport.style.paddingTop    = `${padTop}px`;
+      this.viewport.scrollTop += (padTop - oldPad);
     }
+    this.viewport.style.paddingBottom = `${padBottom}px`;
     this.viewport.style.paddingLeft  = '0';
     this.viewport.style.paddingRight = '0';
   }

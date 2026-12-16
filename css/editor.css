@@ -737,10 +737,10 @@
 }
 
 .canvas-pages-list {
-  /* Fixed wide spacer — pages are centered (align-items:center) within this 3600px.
-     This guarantees a large, symmetric scroll area on left/right regardless of zoom.
-     transform-origin: center top = 1800px from left = center of this element = center of pages. */
-  min-width: 3600px;
+  /* Fixed wide spacer — pages are centered (align-items:center) within this 6000px.
+     This guarantees a large, symmetric scroll area on left/right even at 5x zoom on landscape pages.
+     transform-origin: center top = 3000px from left = center of this element = center of pages. */
+  min-width: 6000px;
   display: flex;
   flex-direction: column;
   align-items: center;
