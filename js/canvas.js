@@ -963,7 +963,9 @@ window.CanvasEngine = class CanvasEngine {
     }
 
     const safeIndex = Math.max(0, Math.min(this.pages.length, index));
-    this.pages.splice(safeIndex, 0, pageData);
+    if (this.pages[safeIndex] !== pageData) {
+      this.pages.splice(safeIndex, 0, pageData);
+    }
     const view = this._createPagePlaceholder(pageData, safeIndex);
     this.pageViews.splice(safeIndex, 0, view);
 

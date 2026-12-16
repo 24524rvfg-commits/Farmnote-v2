@@ -784,13 +784,11 @@ window.EditorController = class EditorController {
         : ((this.currentNotebook && this.currentNotebook.orientation === 'landscape') || false);
       const width  = curPage ? curPage.width  : (isLandscape ? 1123 : 794);
       const height = curPage ? curPage.height : (isLandscape ? 794  : 1123);
-      let template = 'grid';
-      if (curPage && curPage.template && curPage.template !== 'pdf') {
-        template = curPage.template;
-      } else if (this.currentNotebook && this.currentNotebook.template && this.currentNotebook.template !== 'pdf') {
+      let template = 'blank';
+      if (this.currentNotebook && this.currentNotebook.template && this.currentNotebook.template !== 'pdf' && this.currentNotebook.template !== 'html') {
         template = this.currentNotebook.template;
-      } else {
-        template = 'blank';
+      } else if (curPage && curPage.template && curPage.template !== 'pdf' && curPage.template !== 'html') {
+        template = curPage.template;
       }
 
       // Insert immediately after current page!
@@ -2822,13 +2820,11 @@ window.EditorController = class EditorController {
     const width  = isLandscape ? (curPage.width  || 1123) : 794;
     const height = isLandscape ? (curPage.height || 794)  : 1123;
 
-    let template = 'grid';
-    if (curPage && curPage.template && curPage.template !== 'pdf') {
-      template = curPage.template;
-    } else if (this.currentNotebook && this.currentNotebook.template && this.currentNotebook.template !== 'pdf') {
+    let template = 'blank';
+    if (this.currentNotebook && this.currentNotebook.template && this.currentNotebook.template !== 'pdf' && this.currentNotebook.template !== 'html') {
       template = this.currentNotebook.template;
-    } else {
-      template = 'blank';
+    } else if (curPage && curPage.template && curPage.template !== 'pdf' && curPage.template !== 'html') {
+      template = curPage.template;
     }
 
     const newPage = {
