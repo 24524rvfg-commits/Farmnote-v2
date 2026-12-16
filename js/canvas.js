@@ -471,11 +471,10 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
-    const { padTop: newPad, padBottom: newPadBottom } = this._getScaledPadding(nextZoom);
-    this.viewport.style.paddingTop    = `${newPad}px`;
-    this.viewport.style.paddingBottom = `${newPadBottom}px`;
+    this._applyZoomLayout(nextZoom, paddingTop);
 
     // Compute exact scroll position to keep focal point locked under cursor/fingers
+    const newPad = Math.round(Math.max(600, 280 * nextZoom));
     const newScrollX = halfW + Px * nextZoom - focalVpX;
     const newScrollY = newPad + Py * nextZoom - focalVpY;
 
@@ -514,11 +513,10 @@ window.CanvasEngine = class CanvasEngine {
     this.pagesListContainer.style.transform = `scale(${nextZoom})`;
     this.onZoomChanged(this.zoom);
 
-    const { padTop: newPad, padBottom: newPadBottom } = this._getScaledPadding(nextZoom);
-    this.viewport.style.paddingTop    = `${newPad}px`;
-    this.viewport.style.paddingBottom = `${newPadBottom}px`;
+    this._applyZoomLayout(nextZoom, paddingTop);
 
     // Current finger midpoint (includes 2-finger panning!)
+    const newPad = Math.round(Math.max(600, 280 * nextZoom));
     const curFocalVpX = currentMidX - viewportRect.left;
     const curFocalVpY = currentMidY - viewportRect.top;
 
@@ -548,12 +546,21 @@ window.CanvasEngine = class CanvasEngine {
 
   // Dynamically expands the gray workspace padding so there's always room to rest palm
   // when zoomed in, while preserving exact scrollTop so the view never jumps.
-  _getScaledPadding(z) {
+  _applyZoomLayout(z, oldPadTop) {
+    if (!this.viewport) return;
     const padTop = Math.round(Math.max(600, 280 * z));
     const unscaledH = this.pagesListContainer ? (this.pagesListContainer.offsetHeight || 0) : 0;
-    const scaleOverflowY = Math.max(0, unscaledH * (z - 1));
-    const padBottom = Math.round(padTop + scaleOverflowY);
-    return { padTop, padBottom };
+    const scaleOverflowY = Math.round(Math.max(0, unscaledH * (z - 1)));
+    if (this.pagesListContainer) {
+      this.pagesListContainer.style.marginBottom = `${scaleOverflowY}px`;
+    }
+    if (oldPadTop === undefined || padTop !== oldPadTop) {
+      this.viewport.style.paddingTop = `${padTop}px`;
+    }
+    this.viewport.style.paddingBottom = `${padTop}px`;
+    this.viewport.style.paddingLeft   = '0';
+    this.viewport.style.paddingRight  = '0';
+    return padTop;
   }
 
   _updateViewportPadding() {
@@ -561,14 +568,10 @@ window.CanvasEngine = class CanvasEngine {
     const style = window.getComputedStyle(this.viewport);
     const oldPad = parseFloat(style.paddingTop) || 300;
     const z = this.zoom || 1.0;
-    const { padTop, padBottom } = this._getScaledPadding(z);
+    const padTop = this._applyZoomLayout(z, oldPad);
     if (padTop !== oldPad) {
-      this.viewport.style.paddingTop    = `${padTop}px`;
       this.viewport.scrollTop += (padTop - oldPad);
     }
-    this.viewport.style.paddingBottom = `${padBottom}px`;
-    this.viewport.style.paddingLeft  = '0';
-    this.viewport.style.paddingRight = '0';
   }
 
   // ── Dynamic Resolution Settling (Crisp Vector & Bezier Strokes on Zoom) ───
