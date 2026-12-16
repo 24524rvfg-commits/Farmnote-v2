@@ -1017,6 +1017,7 @@ window.CanvasEngine = class CanvasEngine {
 
     // Initialize canvases for new page
     await this._initPageCanvases(view);
+    this._updateViewportPadding();
 
     // Scroll to new page smoothly
     await this.scrollToPage(safeIndex);
@@ -1059,6 +1060,7 @@ window.CanvasEngine = class CanvasEngine {
 
     const newActive = Math.max(0, Math.min(this.pageViews.length - 1, index));
     this.activePageIndex = newActive;
+    this._updateViewportPadding();
     await this.scrollToPage(newActive);
     if (typeof this.onActivePageChanged === 'function') {
       this.onActivePageChanged(newActive);
