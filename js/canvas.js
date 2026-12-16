@@ -551,13 +551,14 @@ window.CanvasEngine = class CanvasEngine {
     const padTop = Math.round(Math.max(600, 280 * z));
     const unscaledH = this.pagesListContainer ? (this.pagesListContainer.offsetHeight || 0) : 0;
     const scaleOverflowY = Math.round(Math.max(0, unscaledH * (z - 1)));
+    const extraBottom = Math.round(Math.max(700, 350 * z));
     if (this.pagesListContainer) {
-      this.pagesListContainer.style.marginBottom = `${scaleOverflowY}px`;
+      this.pagesListContainer.style.marginBottom = `${scaleOverflowY + extraBottom}px`;
     }
     if (oldPadTop === undefined || padTop !== oldPadTop) {
       this.viewport.style.paddingTop = `${padTop}px`;
     }
-    this.viewport.style.paddingBottom = `${padTop}px`;
+    this.viewport.style.paddingBottom = '0px';
     this.viewport.style.paddingLeft   = '0';
     this.viewport.style.paddingRight  = '0';
     return padTop;
