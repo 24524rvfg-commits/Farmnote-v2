@@ -921,6 +921,11 @@ window.EditorController = class EditorController {
             img.src = dataUrl;
           });
 
+          const bgAssetId = `asset-${this.currentNotebook.id}-imgbg-${Date.now()}-${i}`;
+          if (window.Storage && window.Storage.saveAsset) {
+            await window.Storage.saveAsset(bgAssetId, file);
+          }
+
           const newPage = {
             id: `page-${this.currentNotebook.id}-${Date.now()}-${i}`,
             notebookId: this.currentNotebook.id,
@@ -928,18 +933,11 @@ window.EditorController = class EditorController {
             width: dims.w,
             height: dims.h,
             template: 'blank',
-            pdfAssetId: null,
+            pdfAssetId: bgAssetId,
             pdfPageNum: null,
             strokes: [],
             textBoxes: [],
-            images: [{
-              id: `img-${Date.now()}-${i}`,
-              src: dataUrl,
-              x: 0,
-              y: 0,
-              w: dims.w,
-              h: dims.h
-            }]
+            images: []
           };
           this.pages.splice(insertIndex, 0, newPage);
           insertedPages.push({ page: newPage, index: insertIndex });
