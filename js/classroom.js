@@ -321,7 +321,17 @@
       this.render();
     }
 
+    openForImagePick(onImagePicked) {
+      this._imagePickCallback = typeof onImagePicked === 'function' ? onImagePicked : null;
+      this.open();
+      if (this.accessToken) {
+        const driveTabBtn = document.getElementById('cr-tab-drive');
+        if (driveTabBtn) driveTabBtn.click();
+      }
+    }
+
     close() {
+      this._imagePickCallback = null;
       if (!this.modal) return;
       this.modal.classList.add('hidden');
     }
@@ -796,6 +806,22 @@
 
         const blob = await res.blob();
         const headerSample = await blob.slice(0, 512).text().catch(() => '');
+        const isImageFile = (blob.type && blob.type.startsWith('image/')) ||
+          /\.(png|jpe?g|webp|gif|bmp)$/i.test(fileName || '');
+
+        if (isImageFile) {
+          const cleanImgName = fileName || `Drive_Image_${Date.now()}.png`;
+          const imgFileObj = new File([blob], cleanImgName, { type: blob.type || 'image/png' });
+          const pickCb = this._imagePickCallback;
+          this.close();
+          if (typeof pickCb === 'function') {
+            await pickCb(imgFileObj);
+          } else if (this.app && typeof this.app.importExternalFile === 'function') {
+            await this.app.importExternalFile(imgFileObj);
+          }
+          return;
+        }
+
         const isHtmlFile = (blob.type && blob.type.includes('html')) ||
           /\.(html|htm)$/i.test(fileName || '') ||
           /^\s*(<!doctype\s+html|<html[\s>])/i.test(headerSample);
@@ -1011,7 +1037,7 @@
         const currentFolder = this.driveFolderStack[this.driveFolderStack.length - 1] || { id: 'root', name: 'ไดรฟ์ของฉัน' };
 
         let q = '';
-        const typeFilter = `(mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf' or mimeType = 'text/html' or mimeType = 'application/xhtml+xml' or name contains '.html' or name contains '.htm')`;
+        const typeFilter = `(mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf' or mimeType = 'text/html' or mimeType = 'application/xhtml+xml' or mimeType contains 'image/' or name contains '.html' or name contains '.htm')`;
         if (searchQuery) {
           const safeQ = searchQuery.replace(/'/g, "\\'");
           q = `trashed = false and (name contains '${safeQ}') and ${typeFilter}`;
@@ -1055,7 +1081,7 @@
         const data = await res.json();
         const items = data.files || [];
 
-        // Partition folders and PDF/HTML files
+        // Partition folders and PDF/HTML/Image files
         const folders = [];
         const pdfFiles = [];
         items.forEach(item => {
@@ -1065,7 +1091,8 @@
             item.mimeType === 'application/pdf' ||
             item.mimeType === 'text/html' ||
             item.mimeType === 'application/xhtml+xml' ||
-            /\.(html|htm)$/i.test(item.name || '')
+            (item.mimeType && item.mimeType.startsWith('image/')) ||
+            /\.(html|htm|png|jpe?g|webp|gif|bmp)$/i.test(item.name || '')
           ) {
             pdfFiles.push(item);
           }
@@ -1162,43 +1189,54 @@
 
       // 2. PDF Files Section
       if (pdfFiles.length > 0) {
+        const visibleFiles = this._imagePickCallback
+          ? pdfFiles.filter(f => (f.mimeType && f.mimeType.startsWith('image/')) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ''))
+          : pdfFiles;
+
+        if (visibleFiles.length > 0) {
         html += `
           <div class="cr-drive-section-title">
-            <i class="fa-solid fa-file-lines"></i> เอกสาร PDF / HTML (${pdfFiles.length})
+            <i class="fa-solid fa-file-lines"></i> ${this._imagePickCallback ? `เลือกรูปภาพ (${visibleFiles.length})` : `เอกสาร PDF / HTML / รูปภาพ (${visibleFiles.length})`}
           </div>
           <div class="cr-drive-grid">
         `;
-        pdfFiles.forEach(file => {
+        visibleFiles.forEach(file => {
+          const isImg = (file.mimeType && file.mimeType.startsWith('image/')) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || '');
           const isHtml = file.mimeType === 'text/html' || file.mimeType === 'application/xhtml+xml' || /\.(html|htm)$/i.test(file.name || '');
-          const sizeStr = file.size ? this.formatFileSize(file.size) : (isHtml ? 'HTML' : 'PDF');
+          const sizeStr = file.size ? this.formatFileSize(file.size) : (isImg ? 'IMG' : (isHtml ? 'HTML' : 'PDF'));
           const dateStr = file.modifiedTime ? this.formatDate(file.modifiedTime) : '';
-          const iconHtml = isHtml
-            ? '<i class="fa-solid fa-code" style="color:#6366F1;"></i>'
-            : '<i class="fa-solid fa-file-pdf"></i>';
+          const iconHtml = isImg
+            ? '<i class="fa-regular fa-image" style="color:#10B981;"></i>'
+            : (isHtml ? '<i class="fa-solid fa-code" style="color:#6366F1;"></i>' : '<i class="fa-solid fa-file-pdf"></i>');
+          const typeTag = isImg ? 'IMAGE' : (isHtml ? 'HTML' : 'PDF');
+          const btnLabel = this._imagePickCallback && isImg
+            ? 'แทรกเป็นหน้า'
+            : (isHtml ? 'นำเข้า HTML' : (isImg ? 'เปิดเป็นสมุด' : 'นำเข้าเป็นสมุด'));
 
           html += `
             <div class="cr-drive-file-card">
               <div class="cr-drive-file-top">
-                <div class="cr-drive-file-icon" ${isHtml ? 'style="background:rgba(99,102,241,0.14);"' : ''}>
+                <div class="cr-drive-file-icon" ${isImg ? 'style="background:rgba(16,185,129,0.14);"' : (isHtml ? 'style="background:rgba(99,102,241,0.14);"' : '')}>
                   ${iconHtml}
                 </div>
                 <div class="cr-drive-file-details">
                   <h4 class="cr-drive-file-name" title="${this.escapeHtml(file.name)}">${this.escapeHtml(file.name)}</h4>
                   <div class="cr-drive-file-meta">
-                    <span>${isHtml ? 'HTML' : 'PDF'} • ${sizeStr}</span>
+                    <span>${typeTag} • ${sizeStr}</span>
                     ${dateStr ? `<span>•</span><span>${dateStr}</span>` : ''}
                   </div>
                 </div>
               </div>
               <div class="cr-drive-file-actions">
                 <button class="btn-drive-import cr-import-drive-file-btn" data-file-id="${file.id}" data-file-name="${this.escapeHtml(file.name)}">
-                  <i class="fa-solid fa-file-import"></i> ${isHtml ? 'นำเข้า HTML' : 'นำเข้าเป็นสมุด'}
+                  <i class="fa-solid fa-file-import"></i> ${btnLabel}
                 </button>
               </div>
             </div>
           `;
         });
         html += `</div>`;
+        }
       }
 
       this.driveFilesListEl.innerHTML = html;

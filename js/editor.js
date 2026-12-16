@@ -853,10 +853,101 @@ window.EditorController = class EditorController {
     const btnAddPageTop = document.getElementById('btn-add-page-top');
     const optAddBlank = document.getElementById('opt-add-blank-page');
     const optAddImage = document.getElementById('opt-add-image-page');
+    const optAddDriveImage = document.getElementById('opt-add-drive-image-page');
     const addPageImageInput = document.getElementById('add-page-image-input');
 
     const closeAddPageMenu = () => {
       if (addPageMenu) addPageMenu.classList.add('hidden');
+    };
+
+    const addPagesFromImageFiles = async (rawFiles) => {
+      const files = Array.from(rawFiles || []).filter(f => (f.type && f.type.startsWith('image/')) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ''));
+      if (!files.length || !this.currentNotebook) return;
+
+      this.saveUndoState(this.currentPageIndex);
+      let insertIndex = (this.pages && this.pages.length > 0) ? (this.currentPageIndex + 1) : 0;
+      const firstInsertedIdx = insertIndex;
+      const insertedPages = [];
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+        const dims = await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const nw = img.naturalWidth || 794;
+            const nh = img.naturalHeight || 1123;
+            const w = nw > nh ? 1123 : 794;
+            const h = Math.max(200, Math.round(w * (nh / nw)));
+            resolve({ w, h });
+          };
+          img.onerror = () => resolve({ w: 794, h: 1123 });
+          img.src = dataUrl;
+        });
+
+        const bgAssetId = `asset-${this.currentNotebook.id}-imgbg-${Date.now()}-${i}`;
+        if (window.Storage && window.Storage.saveAsset) {
+          await window.Storage.saveAsset(bgAssetId, file);
+        }
+
+        const newPage = {
+          id: `page-${this.currentNotebook.id}-${Date.now()}-${i}`,
+          notebookId: this.currentNotebook.id,
+          index: insertIndex,
+          width: dims.w,
+          height: dims.h,
+          template: 'blank',
+          pdfAssetId: bgAssetId,
+          pdfPageNum: null,
+          strokes: [],
+          textBoxes: [],
+          images: []
+        };
+        this.pages.splice(insertIndex, 0, newPage);
+        insertedPages.push({ page: newPage, index: insertIndex });
+        insertIndex++;
+      }
+
+      this.pages.forEach((p, idx) => p.index = idx);
+
+      if (window.Storage && window.Storage.savePagesBatch) {
+        await window.Storage.savePagesBatch(this.pages.slice(firstInsertedIdx));
+      } else {
+        for (const item of insertedPages) {
+          await window.Storage.savePage(item.page);
+        }
+      }
+
+      this.currentNotebook.pageCount = this.pages.length;
+      await window.Storage.saveNotebook(this.currentNotebook);
+
+      for (const item of insertedPages) {
+        if (this.canvasEngine && this.canvasEngine.insertPageAt) {
+          await this.canvasEngine.insertPageAt(item.page, item.index);
+        }
+      }
+      if (!this.canvasEngine || !this.canvasEngine.insertPageAt) {
+        await this.canvasEngine.loadPages(this.pages, window.Storage, firstInsertedIdx);
+      }
+
+      this.renderThumbnails();
+      this.updatePageCounter();
+      const overviewModal = document.getElementById('modal-page-overview');
+      if (overviewModal && !overviewModal.classList.contains('hidden')) {
+        this.renderPageOverviewGrid();
+      }
+      this.handleActivePageChanged(firstInsertedIdx);
+
+      if (window.CustomDialog && window.CustomDialog.toast) {
+        window.CustomDialog.toast(`เพิ่ม ${insertedPages.length} หน้าจากรูปภาพสำเร็จ`, 2000);
+      }
+      if (this.saveStatus) {
+        this.saveStatus.innerHTML = '<i class="fa-solid fa-circle-dot" style="color:#FF9500"></i> ยังไม่ได้บันทึก';
+      }
     };
 
     bindInstantTap(btnAddPageTop, (e) => {
@@ -880,6 +971,16 @@ window.EditorController = class EditorController {
         if (addPageImageInput) addPageImageInput.click();
       });
     }
+    if (optAddDriveImage) {
+      optAddDriveImage.addEventListener('click', () => {
+        closeAddPageMenu();
+        if (window.ClassroomExplorer && typeof window.ClassroomExplorer.openForImagePick === 'function') {
+          window.ClassroomExplorer.openForImagePick(async (file) => {
+            await addPagesFromImageFiles([file]);
+          });
+        }
+      });
+    }
     document.addEventListener('click', (e) => {
       if (addPageMenu && !addPageMenu.classList.contains('hidden') && !e.target.closest('#wrap-add-page-menu')) {
         addPageMenu.classList.add('hidden');
@@ -890,94 +991,9 @@ window.EditorController = class EditorController {
 
     if (addPageImageInput) {
       addPageImageInput.addEventListener('change', async (e) => {
-        const files = Array.from(e.target.files || []).filter(f => f.type && f.type.startsWith('image/'));
+        const files = Array.from(e.target.files || []);
         addPageImageInput.value = '';
-        if (!files.length || !this.currentNotebook) return;
-
-        this.saveUndoState(this.currentPageIndex);
-        let insertIndex = (this.pages && this.pages.length > 0) ? (this.currentPageIndex + 1) : 0;
-        const firstInsertedIdx = insertIndex;
-        const insertedPages = [];
-
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          const dataUrl = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(file);
-          });
-          const dims = await new Promise((resolve) => {
-            const img = new Image();
-            img.onload = () => {
-              const nw = img.naturalWidth || 794;
-              const nh = img.naturalHeight || 1123;
-              const w = nw > nh ? 1123 : 794;
-              const h = Math.max(200, Math.round(w * (nh / nw)));
-              resolve({ w, h });
-            };
-            img.onerror = () => resolve({ w: 794, h: 1123 });
-            img.src = dataUrl;
-          });
-
-          const bgAssetId = `asset-${this.currentNotebook.id}-imgbg-${Date.now()}-${i}`;
-          if (window.Storage && window.Storage.saveAsset) {
-            await window.Storage.saveAsset(bgAssetId, file);
-          }
-
-          const newPage = {
-            id: `page-${this.currentNotebook.id}-${Date.now()}-${i}`,
-            notebookId: this.currentNotebook.id,
-            index: insertIndex,
-            width: dims.w,
-            height: dims.h,
-            template: 'blank',
-            pdfAssetId: bgAssetId,
-            pdfPageNum: null,
-            strokes: [],
-            textBoxes: [],
-            images: []
-          };
-          this.pages.splice(insertIndex, 0, newPage);
-          insertedPages.push({ page: newPage, index: insertIndex });
-          insertIndex++;
-        }
-
-        this.pages.forEach((p, idx) => p.index = idx);
-
-        if (window.Storage && window.Storage.savePagesBatch) {
-          await window.Storage.savePagesBatch(this.pages.slice(firstInsertedIdx));
-        } else {
-          for (const item of insertedPages) {
-            await window.Storage.savePage(item.page);
-          }
-        }
-
-        this.currentNotebook.pageCount = this.pages.length;
-        await window.Storage.saveNotebook(this.currentNotebook);
-
-        for (const item of insertedPages) {
-          if (this.canvasEngine && this.canvasEngine.insertPageAt) {
-            await this.canvasEngine.insertPageAt(item.page, item.index);
-          }
-        }
-        if (!this.canvasEngine || !this.canvasEngine.insertPageAt) {
-          await this.canvasEngine.loadPages(this.pages, window.Storage, firstInsertedIdx);
-        }
-
-        this.renderThumbnails();
-        this.updatePageCounter();
-        const overviewModal = document.getElementById('modal-page-overview');
-        if (overviewModal && !overviewModal.classList.contains('hidden')) {
-          this.renderPageOverviewGrid();
-        }
-        this.handleActivePageChanged(firstInsertedIdx);
-
-        if (window.CustomDialog && window.CustomDialog.toast) {
-          window.CustomDialog.toast(`เพิ่ม ${insertedPages.length} หน้าจากรูปภาพสำเร็จ`, 2000);
-        }
-        if (this.saveStatus) {
-          this.saveStatus.innerHTML = '<i class="fa-solid fa-circle-dot" style="color:#FF9500"></i> ยังไม่ได้บันทึก';
-        }
+        await addPagesFromImageFiles(files);
       });
     }
 
