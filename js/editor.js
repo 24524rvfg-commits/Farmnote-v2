@@ -851,17 +851,44 @@ window.EditorController = class EditorController {
       }
     };
 
-    bindInstantTap(document.getElementById('btn-add-page-top'), addPageHandler);
-    bindInstantTap(document.getElementById('btn-add-page-thumb'), addPageHandler);
-
+    const addPageMenu = document.getElementById('menu-add-page-top');
+    const btnAddPageTop = document.getElementById('btn-add-page-top');
+    const optAddBlank = document.getElementById('opt-add-blank-page');
+    const optAddImage = document.getElementById('opt-add-image-page');
     const addPageImageInput = document.getElementById('add-page-image-input');
-    const triggerAddPageFromImage = () => {
-      if (addPageImageInput) addPageImageInput.click();
+
+    const closeAddPageMenu = () => {
+      if (addPageMenu) addPageMenu.classList.add('hidden');
     };
-    bindInstantTap(document.getElementById('btn-add-page-image-top'), triggerAddPageFromImage);
-    bindInstantTap(document.getElementById('btn-add-page-image-thumb'), triggerAddPageFromImage);
-    const btnOverviewAddImg = document.getElementById('btn-overview-add-page-image');
-    if (btnOverviewAddImg) btnOverviewAddImg.addEventListener('click', triggerAddPageFromImage);
+
+    bindInstantTap(btnAddPageTop, (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      if (addPageMenu) {
+        addPageMenu.classList.toggle('hidden');
+      } else {
+        addPageHandler();
+      }
+    });
+
+    if (optAddBlank) {
+      optAddBlank.addEventListener('click', () => {
+        closeAddPageMenu();
+        addPageHandler();
+      });
+    }
+    if (optAddImage) {
+      optAddImage.addEventListener('click', () => {
+        closeAddPageMenu();
+        if (addPageImageInput) addPageImageInput.click();
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (addPageMenu && !addPageMenu.classList.contains('hidden') && !e.target.closest('#wrap-add-page-menu')) {
+        addPageMenu.classList.add('hidden');
+      }
+    });
+
+    bindInstantTap(document.getElementById('btn-add-page-thumb'), addPageHandler);
 
     if (addPageImageInput) {
       addPageImageInput.addEventListener('change', async (e) => {

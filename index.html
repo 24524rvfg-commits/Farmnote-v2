@@ -18,11 +18,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <!-- App Stylesheets -->
-  <link rel="stylesheet" href="css/reset.css?v=2.14.44">
-  <link rel="stylesheet" href="css/theme.css?v=2.14.44">
-  <link rel="stylesheet" href="css/library.css?v=2.14.44">
-  <link rel="stylesheet" href="css/editor.css?v=2.14.44">
-  <link rel="stylesheet" href="css/calendar.css?v=2.14.44">
+  <link rel="stylesheet" href="css/reset.css?v=2.14.45">
+  <link rel="stylesheet" href="css/theme.css?v=2.14.45">
+  <link rel="stylesheet" href="css/library.css?v=2.14.45">
+  <link rel="stylesheet" href="css/editor.css?v=2.14.45">
+  <link rel="stylesheet" href="css/calendar.css?v=2.14.45">
 
   <!-- External Libraries: Google Identity Services, PDF.js & pdf-lib -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -32,7 +32,7 @@
   <!-- Auto-Purge Cache & Service Worker on Version Bump (Fixes Chromebook 403 & stale code) -->
   <script>
     (function() {
-      const APP_VER = '2.14.44';
+      const APP_VER = '2.14.45';
       if (localStorage.getItem('farmnotes_app_version') !== APP_VER) {
         localStorage.setItem('farmnotes_app_version', APP_VER);
         if ('caches' in window) {
@@ -311,12 +311,27 @@
           <button class="btn-secondary" id="btn-toggle-thumbnails" title="ดูหน้าทั้งหมด">
             <i class="fa-solid fa-layer-group"></i> หน้าย่อย
           </button>
-          <button class="btn-secondary" id="btn-add-page-top">
-            <i class="fa-solid fa-plus"></i> เพิ่มหน้า
-          </button>
-          <button class="btn-secondary" id="btn-add-page-image-top" title="เพิ่มหน้าใหม่จากรูปภาพ (เลือกได้หลายรูป)">
-            <i class="fa-regular fa-image"></i> หน้าจากรูป
-          </button>
+          <div class="header-dropdown-wrap" id="wrap-add-page-menu">
+            <button class="btn-secondary" id="btn-add-page-top" title="เพิ่มหน้าใหม่">
+              <i class="fa-solid fa-plus"></i> เพิ่มหน้า <i class="fa-solid fa-chevron-down" style="font-size:10px;margin-left:2px;"></i>
+            </button>
+            <div class="header-popover-menu hidden" id="menu-add-page-top" style="right:0;min-width:210px;z-index:99999;">
+              <button class="header-menu-item" id="opt-add-blank-page">
+                <i class="fa-regular fa-file" style="color:#007AFF;font-size:16px;"></i>
+                <div class="menu-item-text">
+                  <span class="menu-item-title">หน้ากระดาษใหม่</span>
+                  <span class="menu-item-desc">แทรกหน้าเปล่าต่อจากหน้านี้</span>
+                </div>
+              </button>
+              <button class="header-menu-item" id="opt-add-image-page">
+                <i class="fa-regular fa-image" style="color:#10B981;font-size:16px;"></i>
+                <div class="menu-item-text">
+                  <span class="menu-item-title">เพิ่มหน้าจากรูป</span>
+                  <span class="menu-item-desc">เลือก 1 หรือหลายรูปเป็นหน้าใหม่</span>
+                </div>
+              </button>
+            </div>
+          </div>
           <button class="btn-save-pdf" id="btn-save-pdf" title="บันทึกทับไฟล์ PDF เดิม">
             <i class="fa-solid fa-floppy-disk"></i> บันทึก
           </button>
@@ -463,9 +478,6 @@
           <div class="thumbnail-footer">
             <button class="btn-secondary full-width" id="btn-add-page-thumb">
               <i class="fa-solid fa-plus"></i> เพิ่มหน้าใหม่
-            </button>
-            <button class="btn-secondary full-width" id="btn-add-page-image-thumb" style="margin-top:6px;">
-              <i class="fa-regular fa-image"></i> เพิ่มหน้าจากรูป
             </button>
         </aside>
       </div>
@@ -624,9 +636,6 @@
             </button>
             <button class="btn-primary-sm" id="btn-overview-add-page">
               <i class="fa-solid fa-plus"></i> เพิ่มหน้าใหม่
-            </button>
-            <button class="btn-secondary" id="btn-overview-add-page-image" style="padding:5px 10px;font-size:12px;">
-              <i class="fa-regular fa-image"></i> หน้าจากรูป
             </button>
             <button class="btn-icon-sm close-modal" id="btn-close-overview"><i class="fa-solid fa-xmark"></i></button>
           </div>
@@ -1444,15 +1453,15 @@
 
   <!-- Standard Application Scripts (No module / Works on file:// protocol!) -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="js/tools.js?v=2.14.44"></script>
-  <script src="js/storage.js?v=2.14.44"></script>
-  <script src="js/canvas.js?v=2.14.44"></script>
-  <script src="js/pdf.js?v=2.14.44"></script>
-  <script src="js/classroom.js?v=2.14.44"></script>
-  <script src="js/calendar.js?v=2.14.44"></script>
-  <script src="js/library.js?v=2.14.44"></script>
-  <script src="js/editor.js?v=2.14.44"></script>
-  <script src="js/app.js?v=2.14.44"></script>
+  <script src="js/tools.js?v=2.14.45"></script>
+  <script src="js/storage.js?v=2.14.45"></script>
+  <script src="js/canvas.js?v=2.14.45"></script>
+  <script src="js/pdf.js?v=2.14.45"></script>
+  <script src="js/classroom.js?v=2.14.45"></script>
+  <script src="js/calendar.js?v=2.14.45"></script>
+  <script src="js/library.js?v=2.14.45"></script>
+  <script src="js/editor.js?v=2.14.45"></script>
+  <script src="js/app.js?v=2.14.45"></script>
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
