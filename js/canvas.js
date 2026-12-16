@@ -1504,16 +1504,6 @@ window.CanvasEngine = class CanvasEngine {
         this.isDrawing = false;
         this.currentPoints = [];
         this.clearLayer(view.activeCtx, view);
-
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        this.initialPinchDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-        this.initialZoom = this.zoom;
-
-        this.lastMidX = (t1.clientX + t2.clientX) / 2;
-        this.lastMidY = (t1.clientY + t2.clientY) / 2;
-
-        // Clear any single-touch scroll state when pinch starts
         this._touchScrollStart = null;
         return;
       }
@@ -1535,27 +1525,7 @@ window.CanvasEngine = class CanvasEngine {
         this.isDrawing = false;
         this.currentPoints = [];
         this.clearLayer(view.activeCtx, view);
-
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-
-        const currentMidX = (t1.clientX + t2.clientX) / 2;
-        const currentMidY = (t1.clientY + t2.clientY) / 2;
-        const currentDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-
-        if (this.initialPinchDist > 0) {
-          const scale = currentDist / this.initialPinchDist;
-          const newZoom = this.initialZoom * scale;
-          this.pinchZoomAndPan(newZoom, currentMidX, currentMidY, this.lastMidX, this.lastMidY);
-
-          this.lastMidX = currentMidX;
-          this.lastMidY = currentMidY;
-        }
-
-        // Clear single-touch scroll when pinching
         this._touchScrollStart = null;
-
-        if (e.cancelable) e.preventDefault();
         return;
       }
 
