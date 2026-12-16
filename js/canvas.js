@@ -595,6 +595,10 @@ window.CanvasEngine = class CanvasEngine {
         if (activeView) this.renderSelectionBoundingBox(activeView);
       }
 
+      this.updateActivePageOnScroll();
+      if (typeof this._ensureVisiblePagesInitialized === 'function') {
+        this._ensureVisiblePagesInitialized();
+      }
       const currentIdx = this.activePageIndex || 0;
       const pagesToUpgrade = [currentIdx];
       if (currentIdx + 1 < this.pageViews.length) pagesToUpgrade.push(currentIdx + 1);
@@ -840,8 +844,14 @@ window.CanvasEngine = class CanvasEngine {
         } else {
           const currentIdx = this.activePageIndex || 0;
           const distFromCurrent = Math.abs(idx - currentIdx);
-          // Recycle VRAM for pages more than 2 pages away from current scroll position
-          if (distFromCurrent > 2 && view.canvasReady) {
+          const vpRect = this.viewport ? this.viewport.getBoundingClientRect() : null;
+          let isVisibleInVp = false;
+          if (vpRect && view.container) {
+            const cRect = view.container.getBoundingClientRect();
+            isVisibleInVp = (cRect.bottom >= vpRect.top - 400 && cRect.top <= vpRect.bottom + 400);
+          }
+          // Recycle VRAM only if truly offscreen AND >2 pages away
+          if (!isVisibleInVp && distFromCurrent > 2 && view.canvasReady) {
             this._destroyPageCanvases(view);
           }
         }
@@ -855,38 +865,43 @@ window.CanvasEngine = class CanvasEngine {
     // Observe all page containers
     this.pageViews.forEach(view => this._pageObserver.observe(view.container));
 
-    // ── Proactive VRAM Guard ─────────────────────────────────────────────────────
-    // Throttled scroll handler runs eviction sweep in real-time.
-    // NEVER evict pages currently intersecting the viewport to prevent thrashing loops!
-    {
-      let _vramGuardTimer = null;
-      const _runVramGuard = () => {
-        const currentIdx = this.activePageIndex || 0;
-        const keepRange = 2; // Keep active page +- 2 pages (max 5 pages active)
-        const vpRect = this.viewport ? this.viewport.getBoundingClientRect() : null;
+    // ── Proactive VRAM Guard & Visible Page Recovery ─────────────────────────────
+    // Single bound listener (no leak across loadPages calls) ensures visible pages
+    // NEVER stay blank white even when zoomed out or when IntersectionObserver misses.
+    this._ensureVisiblePagesInitialized = () => {
+      if (!this.viewport || !this.pageViews || !this.pageViews.length) return;
+      const currentIdx = this.activePageIndex || 0;
+      const keepRange = 2;
+      const vpRect = this.viewport.getBoundingClientRect();
 
-        this.pageViews.forEach((v, i) => {
-          if (v.canvasReady && Math.abs(i - currentIdx) > keepRange) {
-            // Guard: never destroy if page container is actually visible in viewport!
-            if (vpRect && v.container) {
-              const cRect = v.container.getBoundingClientRect();
-              const isVisibleInVp = (cRect.bottom >= vpRect.top - 200 && cRect.top <= vpRect.bottom + 200);
-              if (isVisibleInVp) return;
-            }
-            this._destroyPageCanvases(v);
+      this.pageViews.forEach((v, i) => {
+        if (!v || !v.container) return;
+        const cRect = v.container.getBoundingClientRect();
+        const isNearViewport = (cRect.bottom >= vpRect.top - 500 && cRect.top <= vpRect.bottom + 500);
+        if (isNearViewport) {
+          if (!v.canvasReady && !v.canvasLoading) {
+            this._initPageCanvases(v);
           }
-        });
-        _vramGuardTimer = null;
-      };
-      this.viewport.addEventListener('scroll', () => {
-        // Update active page immediately on every scroll event
-        this.updateActivePageOnScroll();
-        // Throttle VRAM cleanup to at most every 100 ms
-        if (!_vramGuardTimer) {
-          _vramGuardTimer = setTimeout(_runVramGuard, 100);
+        } else if (v.canvasReady && Math.abs(i - currentIdx) > keepRange) {
+          this._destroyPageCanvases(v);
         }
-      }, { passive: true });
+      });
+    };
+
+    if (this._onViewportVramScroll) {
+      this.viewport.removeEventListener('scroll', this._onViewportVramScroll);
     }
+    let _vramGuardTimer = null;
+    this._onViewportVramScroll = () => {
+      this.updateActivePageOnScroll();
+      if (!_vramGuardTimer) {
+        _vramGuardTimer = setTimeout(() => {
+          _vramGuardTimer = null;
+          if (this._ensureVisiblePagesInitialized) this._ensureVisiblePagesInitialized();
+        }, 80);
+      }
+    };
+    this.viewport.addEventListener('scroll', this._onViewportVramScroll, { passive: true });
     // ────────────────────────────────────────────────────────────────────────────
 
 
@@ -932,6 +947,9 @@ window.CanvasEngine = class CanvasEngine {
             const vPad = parseInt(this.viewport.style.paddingTop || '300', 10);
             this.viewport.scrollTop = Math.max(0, vPad - 30);
           }
+        }
+        if (this._ensureVisiblePagesInitialized) {
+          this._ensureVisiblePagesInitialized();
         } else {
           const targetContainer = this.pageViews[startIdx] && this.pageViews[startIdx].container;
           if (targetContainer) {
