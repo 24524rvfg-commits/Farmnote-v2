@@ -182,12 +182,13 @@ class App {
     }
   }
 
-  showCalendar() {
+  showCalendar(tab = 'calendar') {
     if (this.libraryScreen) this.libraryScreen.classList.remove('active');
     if (this.editorScreen) this.editorScreen.classList.remove('active');
     if (this.htmlViewerScreen) this.htmlViewerScreen.classList.remove('active');
     if (this.calendarScreen) this.calendarScreen.classList.add('active');
     if (window.LifeCalendar && typeof window.LifeCalendar.show === 'function') {
+      window.LifeCalendar.activeTab = tab;
       window.LifeCalendar.show();
     }
   }

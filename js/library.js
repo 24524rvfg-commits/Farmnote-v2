@@ -769,11 +769,11 @@ window.LibraryController = class LibraryController {
 
     document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
       btn.addEventListener('click', () => {
-        if (btn.id === 'btn-calendar-nav') {
+        if (btn.id === 'btn-calendar-nav' || btn.id === 'btn-dek71-nav') {
           document.querySelectorAll('.sidebar-nav .nav-item').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           if (this.app && typeof this.app.showCalendar === 'function') {
-            this.app.showCalendar();
+            this.app.showCalendar(btn.id === 'btn-dek71-nav' ? 'dek71' : 'calendar');
           }
           return;
         }

@@ -46,6 +46,7 @@
 
       // Start periodic notification checker
       this.startNotificationDaemon();
+      setTimeout(() => this.showDek71Reminder(), 700);
     }
 
     checkCurrentAuth() {
@@ -158,6 +159,12 @@
     // ──────────────────────────────────────────────────────────────────────────
     render() {
       if (!this.container) return;
+      if (this.activeTab === 'dek71') {
+        this.container.innerHTML = `<header class="cal-top-bar"><div class="cal-top-left"><button class="cal-btn-back" id="cal-btn-back-lib"><i class="fa-solid fa-arrow-left"></i> สมุดโน้ต</button><strong>Dek71 · พิชิตสนามสอบ</strong></div></header><main class="cal-content-area dek71-main">${this.renderDek71Panel()}</main>`;
+        document.getElementById('cal-btn-back-lib').addEventListener('click', () => this.app.showLibrary());
+        this.bindDek71Checks();
+        return;
+      }
 
       // 1. Check if logged in with Google
       if (!this.currentUser || !this.accessToken) {
@@ -202,7 +209,6 @@
               <span>อ่านหนังสือ</span>
               <span class="cal-tab-badge" id="cal-badge-reading">${this.readingPlans.length}</span>
             </button>
-            <button class="cal-tab-btn ${this.activeTab === 'dek71' ? 'active' : ''}" data-tab="dek71">Dek71</button>
             <button class="cal-tab-btn ${this.activeTab === 'backlog' ? 'active' : ''}" data-tab="backlog">
               <i class="fa-solid fa-note-sticky"></i>
               <span>งานค้าง & เตือน</span>
@@ -756,6 +762,18 @@
     // ──────────────────────────────────────────────────────────────────────────
     // 5. READING PLANNER PANEL
     // ──────────────────────────────────────────────────────────────────────────
+    showDek71Reminder() {
+      if (document.getElementById('dek71-reminder')) return;
+      const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
+      const overlay = document.createElement('div');
+      overlay.id = 'dek71-reminder';
+      overlay.className = 'dek71-reminder-overlay';
+      overlay.innerHTML = `<div class="dek71-reminder-card"><button type="button" class="dek71-reminder-close" aria-label="ปิด">×</button><div class="dek71-eyebrow">DEK71 · วันนี้เก็บเพิ่มอีกบทได้</div><h2>เวลาที่เหลือ ใช้ให้คุ้ม</h2><div class="dek71-countdowns"><div class="dek71-countdown"><span>TGAT · ประมาณปลาย ม.ค. 2571</span><strong>${days('2028-01-29T00:00:00')}</strong><em>วัน</em></div><div class="dek71-countdown"><span>A-Level · ประมาณกลาง มี.ค. 2571</span><strong>${days('2028-03-13T00:00:00')}</strong><em>วัน</em></div></div><small>วันสอบ Dek71 ยังไม่ประกาศ ตัวเลขเป็นประมาณการ</small><button type="button" class="dek71-reminder-open">ไปดูแผนอ่าน</button></div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('.dek71-reminder-close').addEventListener('click', () => overlay.remove());
+      overlay.querySelector('.dek71-reminder-open').addEventListener('click', () => { overlay.remove(); this.app.showCalendar('dek71'); });
+    }
+
     renderDek71Panel() {
       const subjects = {
         'คณิต 1': {
@@ -786,9 +804,9 @@
       const total = groups.reduce((n, group) => n + group.chapters.length, 0);
       const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
       const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
-      const rows = groups.map(group => `<details class="dek71-group"><summary><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></summary><div class="dek71-chapters">${group.chapters.map(chapter => {
+      const rows = groups.map((group, groupIndex) => `<details class="dek71-group dek71-subject-${Math.floor(groupIndex / 3)}"><summary><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></summary><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
-        return `<label class="dek71-chapter ${progress[id] ? 'done' : ''}"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}><span>${this.escapeHtml(chapter)}</span></label>`;
+        return `<label class="dek71-chapter ${progress[id] ? 'done' : ''}"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><span>${this.escapeHtml(chapter)}</span></label>`;
       }).join('')}</div></details>`).join('');
       const percent = Math.round(done / total * 100);
       return `<div class="cal-panel-wrap dek71-panel"><div class="dek71-hero"><div class="dek71-eyebrow">DEK71 · ภารกิจพิชิตสนามสอบ</div><h2>เก็บให้ครบ แล้วไปให้ถึงเป้าหมาย</h2><p>เริ่มจากหนึ่งบทวันนี้ ทุกบทที่ติ๊กคือก้าวที่ใกล้ขึ้น</p><div class="dek71-countdowns"><div class="dek71-countdown"><span>TGAT · ประมาณปลาย ม.ค. 2571</span><strong>${days('2028-01-29T00:00:00')}</strong><em>วัน</em></div><div class="dek71-countdown"><span>A-Level · ประมาณกลาง มี.ค. 2571</span><strong>${days('2028-03-13T00:00:00')}</strong><em>วัน</em></div></div><small>อ้างอิงช่วงสอบ TCAS70 · วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ</small></div><div class="dek71-progress"><div><strong>ความคืบหน้าทั้งหมด</strong><span>${done} / ${total} บท · ${percent}%</span></div><div class="dek71-progress-track"><div style="width:${percent}%"></div></div></div><h3 class="dek71-section-title">เช็กลิสต์รายบท</h3><div class="dek71-grid">${rows}</div></div>`;
@@ -1022,6 +1040,27 @@
           }
         }
       });
+    }
+
+    bindDek71Checks() {
+      document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', () => {
+        if (!confirm(`ยืนยันการเปลี่ยนสถานะบท “${box.dataset.id.split('|').pop()}”?`)) {
+          box.checked = !box.checked;
+          return;
+        }
+        const key = `farmnotes_dek71_progress_${this.userId || 'local'}`;
+        let progress = {};
+        try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+        progress[box.dataset.id] = box.checked;
+        localStorage.setItem(key, JSON.stringify(progress));
+        const scroller = this.container.querySelector('.dek71-main');
+        const scrollTop = scroller ? scroller.scrollTop : 0;
+        const openGroups = Array.from(this.container.querySelectorAll('.dek71-group')).map((el, index) => el.open ? index : -1);
+        this.render();
+        this.container.querySelectorAll('.dek71-group').forEach((el, index) => { el.open = openGroups.includes(index); });
+        const nextScroller = this.container.querySelector('.dek71-main');
+        if (nextScroller) nextScroller.scrollTop = scrollTop;
+      }));
     }
 
     bindTabEvents() {
