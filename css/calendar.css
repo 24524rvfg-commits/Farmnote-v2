@@ -1546,6 +1546,20 @@
 .dek71-chapter:hover { background: #f8fafc; }
 .dek71-chapter.done span { color: #64748b; text-decoration: line-through; }
 .dek71-chapter input { margin-top: 3px; accent-color: #7c3aed; }
+.dek71-chapter.done { background:#dcfce7; color:#166534; }
+.dek71-chapter.done span { color:#166534; text-decoration:none; font-weight:700; }
+.dek71-chapter.done .dek71-number { background:#bbf7d0; color:#166534; }
+.dek71-subject-tabs { display:flex; gap:10px; overflow-x:auto; padding:2px 2px 14px; }
+.dek71-subject-tab { flex:0 0 auto; border:2px solid #e2e8f0; border-radius:999px; padding:10px 18px; background:#fff; color:#334155; font-weight:800; cursor:pointer; }
+.dek71-subject-tab.active { border-color:#6366f1; background:#e0e7ff; color:#3730a3; }
+.dek71-subject-tab.dek71-subject-1.active { border-color:#0ea5e9; background:#e0f2fe; color:#0369a1; }
+.dek71-subject-tab.dek71-subject-2.active { border-color:#f59e0b; background:#fef3c7; color:#92400e; }
+.dek71-subject-tab.dek71-subject-3.active { border-color:#10b981; background:#d1fae5; color:#047857; }
+.dek71-grade-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; color:#1e293b; }
+.dek71-grade-heading small { display:block; margin-top:3px; color:#64748b; }
+.dek71-grade-heading b { padding:6px 10px; border-radius:99px; background:#ede9fe; color:#5b21b6; }
+.dek71-countdown strong { color:#fde047; text-shadow:0 2px 12px rgba(250,204,21,.35); }
+.dek71-countdown:nth-child(2) strong { color:#67e8f9; text-shadow:0 2px 12px rgba(103,232,249,.35); }
 .dek71-main { min-height: 0; height: 100%; overscroll-behavior: contain; }
 .dek71-number { flex: 0 0 auto; width: 27px; height: 27px; display: inline-grid; place-items: center; border-radius: 8px; background: #ede9fe; color: #6d28d9; font-size: 11px; font-weight: 900; }
 .dek71-subject-0 { border-left: 4px solid #6366f1; } .dek71-subject-1 { border-left: 4px solid #0ea5e9; } .dek71-subject-2 { border-left: 4px solid #f59e0b; } .dek71-subject-3 { border-left: 4px solid #10b981; }

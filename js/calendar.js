@@ -21,6 +21,7 @@
       this.todoFilter = 'all'; // 'all' | 'pending' | 'done' | 'high'
       this.isSyncing = false;
       this.sidePanelCollapsed = false;
+      this.dek71Subject = 'คณิต 1';
 
       // Data caches
       this.events = [];
@@ -804,12 +805,13 @@
       const total = groups.reduce((n, group) => n + group.chapters.length, 0);
       const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
       const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
-      const rows = groups.map((group, groupIndex) => `<details class="dek71-group dek71-subject-${Math.floor(groupIndex / 3)}"><summary><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></summary><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
+      const rows = groups.filter(group => group.subject === this.dek71Subject).map((group, groupIndex) => `<section class="dek71-group dek71-subject-${Object.keys(subjects).indexOf(group.subject)}"><div class="dek71-grade-heading"><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></div><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
         return `<label class="dek71-chapter ${progress[id] ? 'done' : ''}"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><span>${this.escapeHtml(chapter)}</span></label>`;
-      }).join('')}</div></details>`).join('');
+      }).join('')}</div></section>`).join('');
       const percent = Math.round(done / total * 100);
-      return `<div class="cal-panel-wrap dek71-panel"><div class="dek71-hero"><div class="dek71-eyebrow">DEK71 · ภารกิจพิชิตสนามสอบ</div><h2>เก็บให้ครบ แล้วไปให้ถึงเป้าหมาย</h2><p>เริ่มจากหนึ่งบทวันนี้ ทุกบทที่ติ๊กคือก้าวที่ใกล้ขึ้น</p><div class="dek71-countdowns"><div class="dek71-countdown"><span>TGAT · ประมาณปลาย ม.ค. 2571</span><strong>${days('2028-01-29T00:00:00')}</strong><em>วัน</em></div><div class="dek71-countdown"><span>A-Level · ประมาณกลาง มี.ค. 2571</span><strong>${days('2028-03-13T00:00:00')}</strong><em>วัน</em></div></div><small>อ้างอิงช่วงสอบ TCAS70 · วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ</small></div><div class="dek71-progress"><div><strong>ความคืบหน้าทั้งหมด</strong><span>${done} / ${total} บท · ${percent}%</span></div><div class="dek71-progress-track"><div style="width:${percent}%"></div></div></div><h3 class="dek71-section-title">เช็กลิสต์รายบท</h3><div class="dek71-grid">${rows}</div></div>`;
+      const tabs = Object.keys(subjects).map((subject, index) => `<button type="button" class="dek71-subject-tab dek71-subject-${index} ${this.dek71Subject === subject ? 'active' : ''}" data-subject="${subject}">${subject}</button>`).join('');
+      return `<div class="cal-panel-wrap dek71-panel"><div class="dek71-hero"><div class="dek71-eyebrow">DEK71 · ภารกิจพิชิตสนามสอบ</div><h2>เก็บให้ครบ แล้วไปให้ถึงเป้าหมาย</h2><p>เริ่มจากหนึ่งบทวันนี้ ทุกบทที่ติ๊กคือก้าวที่ใกล้ขึ้น</p><div class="dek71-countdowns"><div class="dek71-countdown"><span>TGAT · ประมาณปลาย ม.ค. 2571</span><strong>${days('2028-01-29T00:00:00')}</strong><em>วัน</em></div><div class="dek71-countdown"><span>A-Level · ประมาณกลาง มี.ค. 2571</span><strong>${days('2028-03-13T00:00:00')}</strong><em>วัน</em></div></div><small>อ้างอิงช่วงสอบ TCAS70 · วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ</small></div><div class="dek71-progress"><div><strong>ความคืบหน้าทั้งหมด</strong><span>${done} / ${total} บท · ${percent}%</span></div><div class="dek71-progress-track"><div style="width:${percent}%"></div></div></div><h3 class="dek71-section-title">เช็กลิสต์รายบท</h3><nav class="dek71-subject-tabs" aria-label="เลือกวิชา">${tabs}</nav><div class="dek71-grid">${rows}</div></div>`;
     }
 
     renderReadingPanel() {
@@ -1043,8 +1045,13 @@
     }
 
     bindDek71Checks() {
-      document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', () => {
-        if (!confirm(`ยืนยันการเปลี่ยนสถานะบท “${box.dataset.id.split('|').pop()}”?`)) {
+      document.querySelectorAll('.dek71-subject-tab').forEach(tab => tab.addEventListener('click', () => {
+        this.dek71Subject = tab.dataset.subject;
+        this.render();
+      }));
+      document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', async () => {
+        const approved = await window.CustomDialog.confirm('ยืนยันความคืบหน้า', `เปลี่ยนสถานะบท “${box.dataset.id.split('|').pop()}” หรือไม่?`);
+        if (!approved) {
           box.checked = !box.checked;
           return;
         }
@@ -1055,9 +1062,7 @@
         localStorage.setItem(key, JSON.stringify(progress));
         const scroller = this.container.querySelector('.dek71-main');
         const scrollTop = scroller ? scroller.scrollTop : 0;
-        const openGroups = Array.from(this.container.querySelectorAll('.dek71-group')).map((el, index) => el.open ? index : -1);
         this.render();
-        this.container.querySelectorAll('.dek71-group').forEach((el, index) => { el.open = openGroups.includes(index); });
         const nextScroller = this.container.querySelector('.dek71-main');
         if (nextScroller) nextScroller.scrollTop = scrollTop;
       }));
