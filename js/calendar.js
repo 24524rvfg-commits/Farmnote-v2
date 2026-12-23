@@ -202,6 +202,7 @@
               <span>อ่านหนังสือ</span>
               <span class="cal-tab-badge" id="cal-badge-reading">${this.readingPlans.length}</span>
             </button>
+            <button class="cal-tab-btn ${this.activeTab === 'dek71' ? 'active' : ''}" data-tab="dek71">Dek71</button>
             <button class="cal-tab-btn ${this.activeTab === 'backlog' ? 'active' : ''}" data-tab="backlog">
               <i class="fa-solid fa-note-sticky"></i>
               <span>งานค้าง & เตือน</span>
@@ -413,6 +414,8 @@
           return this.renderDeadlinePanel();
         case 'reading':
           return this.renderReadingPanel();
+        case 'dek71':
+          return this.renderDek71Panel();
         case 'backlog':
           return this.renderBacklogPanel();
         default:
@@ -753,6 +756,43 @@
     // ──────────────────────────────────────────────────────────────────────────
     // 5. READING PLANNER PANEL
     // ──────────────────────────────────────────────────────────────────────────
+    renderDek71Panel() {
+      const subjects = {
+        'คณิต 1': {
+          'ม.4': 'เซต|ตรรกศาสตร์|จำนวนจริงและพหุนาม|ความสัมพันธ์และฟังก์ชัน|ฟังก์ชันเอกซ์โพเนนเชียลและลอการิทึม|เรขาคณิตวิเคราะห์',
+          'ม.5': 'ฟังก์ชันตรีโกณมิติ|เมทริกซ์|เวกเตอร์สามมิติ|จำนวนเชิงซ้อน|หลักการนับ|ความน่าจะเป็น',
+          'ม.6': 'ลำดับและอนุกรม|แคลคูลัสเบื้องต้น|สถิติและการแจกแจงความน่าจะเป็นเบื้องต้น'
+        },
+        'ฟิสิกส์': {
+          'ม.4': 'ธรรมชาติและการวัดทางฟิสิกส์|การเคลื่อนที่แนวตรง|แรงและกฎการเคลื่อนที่|สมดุลกล|งานและพลังงาน|โมเมนตัมและการชน|การเคลื่อนที่แนวโค้ง',
+          'ม.5': 'การเคลื่อนที่แบบฮาร์มอนิกส์อย่างง่าย|คลื่น|เสียง|แสง|ไฟฟ้าสถิต|ไฟฟ้ากระแส',
+          'ม.6': 'แม่เหล็กและไฟฟ้า|คลื่นแม่เหล็กไฟฟ้า|ความร้อนและแก๊ส|ของแข็งและของไหล|ฟิสิกส์อะตอม|ฟิสิกส์นิวเคลียร์และอนุภาค'
+        },
+        'เคมี': {
+          'ม.4': 'ความปลอดภัยและทักษะในปฏิบัติการเคมี|อะตอมและสมบัติของธาตุ|พันธะเคมี|โมลและสูตรเคมี|สารละลาย|ปริมาณสัมพันธ์',
+          'ม.5': 'แก๊สและสมบัติของแก๊ส|อัตราการเกิดปฏิกิริยาเคมี|สมดุลเคมี|กรด–เบส|เคมีไฟฟ้า',
+          'ม.6': 'เคมีอินทรีย์|พอลิเมอร์|เคมีกับการแก้ปัญหา'
+        },
+        'อังกฤษสอบ': {
+          'ม.4': 'คำศัพท์พื้นฐาน|ชนิดของคำ|โครงสร้างประโยค|Tense|ถาม–ตอบและบทสนทนาสั้น|อ่านจับใจความ',
+          'ม.5': 'คำศัพท์จากบริบท|ประโยคซับซ้อนและคำเชื่อม|บทสนทนายาว|อ่านบทความและตีความ|เติมข้อความในเรื่อง',
+          'ม.6 / ก่อนสอบ': 'ข้อสอบเก่า TGAT1 จับเวลา|ข้อสอบเก่า A-Level อังกฤษ จับเวลา|ทบทวนข้อผิดพลาด: ศัพท์|ทบทวนข้อผิดพลาด: ไวยากรณ์|ทบทวนข้อผิดพลาด: บทสนทนา|ทบทวนข้อผิดพลาด: อ่าน|ทบทวนข้อผิดพลาด: เขียน'
+        }
+      };
+      const key = `farmnotes_dek71_progress_${this.userId || 'local'}`;
+      let progress = {};
+      try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+      const groups = Object.entries(subjects).flatMap(([subject, grades]) => Object.entries(grades).map(([grade, text]) => ({ subject, grade, chapters: text.split('|') })));
+      const total = groups.reduce((n, group) => n + group.chapters.length, 0);
+      const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
+      const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
+      const rows = groups.map(group => `<details style="margin:12px 0"><summary><strong>${group.subject} · ${group.grade}</strong> (${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length})</summary>${group.chapters.map(chapter => {
+        const id = `${group.subject}|${group.grade}|${chapter}`;
+        return `<label style="display:block;padding:5px 14px"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> ${this.escapeHtml(chapter)}</label>`;
+      }).join('')}</details>`).join('');
+      return `<div class="cal-panel-wrap"><h3>Dek71 · ติดตามการเก็บเนื้อหา</h3><p>เสร็จแล้ว ${done}/${total} บท (${Math.round(done / total * 100)}%)</p><p>ประมาณการสอบจากช่วง TCAS70: TGAT ปลาย ม.ค. 2571 อีก ${days('2028-01-29T00:00:00')} วัน · A-Level กลาง มี.ค. 2571 อีก ${days('2028-03-13T00:00:00')} วัน</p><p>วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ ตัวเลขนี้ใช้วางแผนเท่านั้น</p>${rows}</div>`;
+    }
+
     renderReadingPanel() {
       return `
         <div class="cal-panel-wrap">
@@ -984,6 +1024,14 @@
     }
 
     bindTabEvents() {
+      document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', () => {
+        const key = `farmnotes_dek71_progress_${this.userId || 'local'}`;
+        let progress = {};
+        try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+        progress[box.dataset.id] = box.checked;
+        localStorage.setItem(key, JSON.stringify(progress));
+        this.render();
+      }));
       // Tab switcher
       document.querySelectorAll('.cal-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
