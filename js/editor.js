@@ -3955,10 +3955,10 @@ window.EditorController = class EditorController {
     const GEMINI_SOLVE_MODELS = [
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
-      'gemini-2.5-flash-lite',
       'gemini-3.8-flash',
       'gemini-3.6-flash',
       'gemini-4-hydrogen',
+      'gemini-2.5-flash-lite',
       'gemini-2.5-flash'
     ];
     let lastAiNumericResult = '';
@@ -3999,7 +3999,10 @@ window.EditorController = class EditorController {
       }
 
       const m = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-      if (!m) return;
+      if (!m) {
+        if (aiSolverStatus) aiSolverStatus.textContent = 'ไฟล์ภาพไม่ถูกต้อง';
+        return;
+      }
       const mimeType = m[1];
       const base64Data = m[2];
 
@@ -4015,13 +4018,14 @@ window.EditorController = class EditorController {
         '{"answer":"คำตอบสุดท้ายสั้นๆ เช่น 12.5 หรือ x = 4","numeric":"ตัวเลขคำตอบล้วนถ้าเป็นตัวเลขเดี่ยว เช่น 12.5 ถ้าไม่ใช่ให้เว้นว่าง","steps":"อธิบายวิธีคิดทีละขั้นแบบสั้นกระชับภาษาไทย"}'
       ].join('\n');
 
+      let failure = 'ไม่สามารถอ่านคำตอบจากโมเดลได้';
       for (const model of GEMINI_SOLVE_MODELS) {
         try {
           if (aiSolverStatus) aiSolverStatus.textContent = `กำลังลองโมเดล ${model}...`;
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({
               contents: [{
                 parts: [
@@ -4029,14 +4033,23 @@ window.EditorController = class EditorController {
                   { inline_data: { mime_type: mimeType, data: base64Data } }
                 ]
               }],
-              generationConfig: { temperature: 0.2 }
+              generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
             })
           });
 
-          if (!res.ok) continue;
+          if (!res.ok) {
+            failure = res.status === 401 || res.status === 403 ? 'API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน'
+              : res.status === 429 ? 'เกินโควตา Gemini API กรุณาลองอีกครั้งภายหลัง'
+              : `Gemini API ตอบกลับ HTTP ${res.status} (${model})`;
+            if (res.status === 401 || res.status === 403 || res.status === 429) break;
+            continue;
+          }
           const data = await res.json();
-          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!rawText) continue;
+          const rawText = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('').trim();
+          if (!rawText) {
+            failure = `โมเดล ${model} ไม่ส่งคำตอบ${data.candidates?.[0]?.finishReason ? ` (${data.candidates[0].finishReason})` : ''}`;
+            continue;
+          }
 
           let parsed = null;
           try {
@@ -4051,11 +4064,9 @@ window.EditorController = class EditorController {
 
           const answerText = (parsed && parsed.answer) ? String(parsed.answer) : rawText.trim();
           const stepsText = (parsed && parsed.steps) ? String(parsed.steps) : '';
-          lastAiNumericResult = (parsed && parsed.numeric) ? String(parsed.numeric).trim() : '';
-          if (!lastAiNumericResult) {
-            const numM = answerText.match(/-?\d+(?:\.\d+)?/);
-            if (numM) lastAiNumericResult = numM[0];
-          }
+          const numeric = (parsed && parsed.numeric) ? String(parsed.numeric).trim() : '';
+          lastAiNumericResult = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(numeric) ? numeric : '';
+          if (!lastAiNumericResult && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(answerText.trim())) lastAiNumericResult = answerText.trim();
           lastAiFullText = stepsText ? `คำตอบ: ${answerText}\n\n${stepsText}` : `คำตอบ: ${answerText}`;
 
           if (aiUsedModel) aiUsedModel.textContent = model;
@@ -4068,14 +4079,14 @@ window.EditorController = class EditorController {
           if (typeof playFeedback === 'function') playFeedback('equals');
           return;
         } catch (err) {
-          // try next model
+          failure = `เชื่อมต่อ Gemini API ไม่สำเร็จ: ${err.message || 'เครือข่ายขัดข้อง'}`;
         }
       }
 
       if (aiUsedModel) aiUsedModel.textContent = 'ไม่สำเร็จ';
       if (aiSolverStatus) {
         aiSolverStatus.style.color = '#EF4444';
-        aiSolverStatus.textContent = 'ทุกโมเดลล้มเหลวหรือติด Rate Limit / API Key ไม่ถูกต้อง';
+        aiSolverStatus.textContent = failure;
       }
       if (typeof playFeedback === 'function') playFeedback('error');
     };
@@ -4235,6 +4246,27 @@ window.EditorController = class EditorController {
             });
           }
           drawLayer(v.strokeCanvas);
+          if (v.textOverlays) {
+            v.textOverlays.querySelectorAll('.text-box-element').forEach(el => {
+              const text = el.querySelector('textarea')?.value ?? el.textContent;
+              if (!text || text === 'พิมพ์ข้อความที่นี่...') return;
+              const box = el.getBoundingClientRect();
+              if (box.right <= ix || box.left >= ir || box.bottom <= iy || box.top >= ib) return;
+              const style = getComputedStyle(el);
+              const fontSize = parseFloat(style.fontSize) || 18;
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(dx, dy, dw, dh);
+              ctx.clip();
+              ctx.fillStyle = style.color;
+              ctx.font = `${style.fontWeight} ${fontSize * scale}px ${style.fontFamily}`;
+              ctx.textBaseline = 'top';
+              text.split('\n').forEach((line, index) => {
+                ctx.fillText(line, (box.left - rx + 8) * scale, (box.top - ry + 4 + index * fontSize * 1.4) * scale);
+              });
+              ctx.restore();
+            });
+          }
         }
 
         const dataUrl = out.toDataURL('image/png');
