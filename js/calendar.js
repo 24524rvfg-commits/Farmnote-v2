@@ -786,11 +786,12 @@
       const total = groups.reduce((n, group) => n + group.chapters.length, 0);
       const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
       const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
-      const rows = groups.map(group => `<details style="margin:12px 0"><summary><strong>${group.subject} · ${group.grade}</strong> (${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length})</summary>${group.chapters.map(chapter => {
+      const rows = groups.map(group => `<details class="dek71-group"><summary><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></summary><div class="dek71-chapters">${group.chapters.map(chapter => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
-        return `<label style="display:block;padding:5px 14px"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> ${this.escapeHtml(chapter)}</label>`;
-      }).join('')}</details>`).join('');
-      return `<div class="cal-panel-wrap"><h3>Dek71 · ติดตามการเก็บเนื้อหา</h3><p>เสร็จแล้ว ${done}/${total} บท (${Math.round(done / total * 100)}%)</p><p>ประมาณการสอบจากช่วง TCAS70: TGAT ปลาย ม.ค. 2571 อีก ${days('2028-01-29T00:00:00')} วัน · A-Level กลาง มี.ค. 2571 อีก ${days('2028-03-13T00:00:00')} วัน</p><p>วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ ตัวเลขนี้ใช้วางแผนเท่านั้น</p>${rows}</div>`;
+        return `<label class="dek71-chapter ${progress[id] ? 'done' : ''}"><input type="checkbox" class="dek71-check" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}><span>${this.escapeHtml(chapter)}</span></label>`;
+      }).join('')}</div></details>`).join('');
+      const percent = Math.round(done / total * 100);
+      return `<div class="cal-panel-wrap dek71-panel"><div class="dek71-hero"><div class="dek71-eyebrow">DEK71 · ภารกิจพิชิตสนามสอบ</div><h2>เก็บให้ครบ แล้วไปให้ถึงเป้าหมาย</h2><p>เริ่มจากหนึ่งบทวันนี้ ทุกบทที่ติ๊กคือก้าวที่ใกล้ขึ้น</p><div class="dek71-countdowns"><div class="dek71-countdown"><span>TGAT · ประมาณปลาย ม.ค. 2571</span><strong>${days('2028-01-29T00:00:00')}</strong><em>วัน</em></div><div class="dek71-countdown"><span>A-Level · ประมาณกลาง มี.ค. 2571</span><strong>${days('2028-03-13T00:00:00')}</strong><em>วัน</em></div></div><small>อ้างอิงช่วงสอบ TCAS70 · วันสอบ Dek71 ยังไม่ประกาศอย่างเป็นทางการ</small></div><div class="dek71-progress"><div><strong>ความคืบหน้าทั้งหมด</strong><span>${done} / ${total} บท · ${percent}%</span></div><div class="dek71-progress-track"><div style="width:${percent}%"></div></div></div><h3 class="dek71-section-title">เช็กลิสต์รายบท</h3><div class="dek71-grid">${rows}</div></div>`;
     }
 
     renderReadingPanel() {
