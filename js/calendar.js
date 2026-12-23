@@ -817,8 +817,7 @@
       const rows = groups.filter(group => group.subject === this.dek71Subject).map((group, groupIndex) => `<section class="dek71-group dek71-subject-${Object.keys(subjects).indexOf(group.subject)}"><div class="dek71-grade-heading"><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>เนื้อหา ${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length} · โจทย์ ${group.chapters.filter(chapter => practice[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></div><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
         const linked = (materials[id] || []).map(nbId => this.dek71Notebooks.find(nb => nb.id === nbId)).filter(Boolean);
-        const options = this.dek71Notebooks.filter(nb => !linked.some(item => item.id === nb.id)).map(nb => `<option value="${this.escapeHtml(nb.id)}">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</option>`).join('');
-        return `<div class="dek71-chapter ${progress[id] && practice[id] ? 'done' : ''}"><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><details class="dek71-chapter-detail"><summary>${this.escapeHtml(chapter)} <small>เอกสาร ${linked.length} รายการ</small></summary><div class="dek71-materials" data-id="${this.escapeHtml(id)}">${linked.map(nb => `<div class="dek71-material"><button type="button" class="dek71-open-material" data-nb="${this.escapeHtml(nb.id)}">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</button><button type="button" class="dek71-remove-material" data-nb="${this.escapeHtml(nb.id)}" aria-label="นำออก">×</button></div>`).join('')}<div class="dek71-material-add"><select aria-label="เลือกสมุดหรือ PDF"><option value="">เลือกสมุดหรือ PDF ที่มีอยู่</option>${options}</select><button type="button" class="dek71-add-material">เพิ่มในบท</button><label class="dek71-upload-label">อัปโหลด PDF<input type="file" class="dek71-upload-pdf" accept="application/pdf" hidden></label></div></div></details><div class="dek71-checks"><label class="${progress[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="content" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> เก็บเนื้อหา</label><label class="${practice[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="practice" data-id="${this.escapeHtml(id)}" ${practice[id] ? 'checked' : ''}> ทำโจทย์</label></div></div>`;
+        return `<div class="dek71-chapter ${progress[id] && practice[id] ? 'done' : ''}"><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><details class="dek71-chapter-detail"><summary>${this.escapeHtml(chapter)} <small>เอกสาร ${linked.length} รายการ</small></summary><div class="dek71-materials" data-id="${this.escapeHtml(id)}">${linked.map(nb => `<div class="dek71-material"><button type="button" class="dek71-open-material" data-nb="${this.escapeHtml(nb.id)}">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</button><button type="button" class="dek71-remove-material" data-nb="${this.escapeHtml(nb.id)}" aria-label="นำออก">×</button></div>`).join('')}<div class="dek71-material-add"><button type="button" class="dek71-add-material">เลือกจากปกสมุด</button><label class="dek71-upload-label">อัปโหลด PDF<input type="file" class="dek71-upload-pdf" accept="application/pdf" hidden></label></div></div></details><div class="dek71-checks"><label class="${progress[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="content" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> เก็บเนื้อหา</label><label class="${practice[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="practice" data-id="${this.escapeHtml(id)}" ${practice[id] ? 'checked' : ''}> ทำโจทย์</label></div></div>`;
       }).join('')}</div></section>`).join('');
       const percent = Math.round(done / total * 100);
       const tabs = Object.keys(subjects).map((subject, index) => `<button type="button" class="dek71-subject-tab dek71-subject-${index} ${this.dek71Subject === subject ? 'active' : ''}" data-subject="${subject}">${subject}</button>`).join('');
@@ -1077,8 +1076,34 @@
       };
       this.container.querySelectorAll('.dek71-add-material').forEach(btn => btn.addEventListener('click', () => {
         const area = btn.closest('.dek71-materials');
-        const notebookId = area.querySelector('select').value;
-        if (notebookId) changeMaterial(area.dataset.id, notebookId, true);
+        let materials = {};
+        try { materials = JSON.parse(localStorage.getItem(materialsKey) || '{}'); } catch (e) {}
+        const linked = new Set(materials[area.dataset.id] || []);
+        const overlay = document.createElement('div');
+        overlay.className = 'dek71-picker-overlay';
+        overlay.innerHTML = `<div class="dek71-picker"><div class="dek71-picker-head"><h3>เลือกสมุดหรือ PDF</h3><button type="button" class="dek71-picker-close" aria-label="ปิด">×</button></div><input class="dek71-picker-search" type="search" placeholder="ค้นหาชื่อสมุด"><div class="dek71-picker-grid"></div></div>`;
+        document.body.appendChild(overlay);
+        const close = () => overlay.remove();
+        overlay.querySelector('.dek71-picker-close').addEventListener('click', close);
+        overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+        const grid = overlay.querySelector('.dek71-picker-grid');
+        const paint = () => {
+          grid.innerHTML = '';
+          const query = overlay.querySelector('.dek71-picker-search').value.trim().toLowerCase();
+          const notebooks = this.dek71Notebooks.filter(nb => !nb.trashed && !linked.has(nb.id) && (nb.title || '').toLowerCase().includes(query));
+          if (!notebooks.length) grid.textContent = 'ไม่พบสมุดที่เลือกได้';
+          notebooks.forEach(nb => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'dek71-picker-card';
+            card.innerHTML = `<div class="notebook-cover" style="background-color:${/^#[0-9a-f]{3,8}$/i.test(nb.coverColor || '') ? nb.coverColor : '#FF9500'}"><div class="cover-band"></div><div class="cover-icon"><i class="fa-solid ${/^fa-[a-z0-9-]+$/.test(nb.coverIcon || '') ? nb.coverIcon : 'fa-book'}"></i></div><div class="cover-title-text">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</div></div><span>${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</span>`;
+            card.addEventListener('click', () => { close(); changeMaterial(area.dataset.id, nb.id, true); });
+            grid.appendChild(card);
+            this.app.libraryController?.loadNotebookCoverPreview(card, nb);
+          });
+        };
+        overlay.querySelector('.dek71-picker-search').addEventListener('input', paint);
+        paint();
       }));
       this.container.querySelectorAll('.dek71-upload-pdf').forEach(input => input.addEventListener('change', async () => {
         const file = input.files?.[0];
