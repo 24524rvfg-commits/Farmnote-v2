@@ -22,6 +22,7 @@
       this.isSyncing = false;
       this.sidePanelCollapsed = false;
       this.dek71Subject = 'คณิต 1';
+      this.dek71Notebooks = [];
 
       // Data caches
       this.events = [];
@@ -94,6 +95,9 @@
     }
 
     async show() {
+      if (this.activeTab === 'dek71' && window.Storage) {
+        this.dek71Notebooks = await window.Storage.getAllNotebooks();
+      }
       if (this.checkCurrentAuth()) {
         await this.loadDataAndRender();
         // Trigger silent background sync from Google Calendar
@@ -803,6 +807,8 @@
       try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
       let practice = {};
       try { practice = JSON.parse(localStorage.getItem(`farmnotes_dek71_practice_${this.userId || 'local'}`) || '{}'); } catch (e) {}
+      let materials = {};
+      try { materials = JSON.parse(localStorage.getItem(`farmnotes_dek71_materials_${this.userId || 'local'}`) || '{}'); } catch (e) {}
       const groups = Object.entries(subjects).flatMap(([subject, grades]) => Object.entries(grades).map(([grade, text]) => ({ subject, grade, chapters: text.split('|') })));
       const total = groups.reduce((n, group) => n + group.chapters.length, 0);
       const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
@@ -810,7 +816,9 @@
       const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
       const rows = groups.filter(group => group.subject === this.dek71Subject).map((group, groupIndex) => `<section class="dek71-group dek71-subject-${Object.keys(subjects).indexOf(group.subject)}"><div class="dek71-grade-heading"><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>เนื้อหา ${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length} · โจทย์ ${group.chapters.filter(chapter => practice[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></div><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
-        return `<div class="dek71-chapter ${progress[id] && practice[id] ? 'done' : ''}"><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><span class="dek71-chapter-name">${this.escapeHtml(chapter)}</span><div class="dek71-checks"><label class="${progress[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="content" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> เก็บเนื้อหา</label><label class="${practice[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="practice" data-id="${this.escapeHtml(id)}" ${practice[id] ? 'checked' : ''}> ทำโจทย์</label></div></div>`;
+        const linked = (materials[id] || []).map(nbId => this.dek71Notebooks.find(nb => nb.id === nbId)).filter(Boolean);
+        const options = this.dek71Notebooks.filter(nb => !linked.some(item => item.id === nb.id)).map(nb => `<option value="${this.escapeHtml(nb.id)}">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</option>`).join('');
+        return `<div class="dek71-chapter ${progress[id] && practice[id] ? 'done' : ''}"><span class="dek71-number">${String(index + 1).padStart(2, '0')}</span><details class="dek71-chapter-detail"><summary>${this.escapeHtml(chapter)} <small>เอกสาร ${linked.length} รายการ</small></summary><div class="dek71-materials" data-id="${this.escapeHtml(id)}">${linked.map(nb => `<div class="dek71-material"><button type="button" class="dek71-open-material" data-nb="${this.escapeHtml(nb.id)}">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</button><button type="button" class="dek71-remove-material" data-nb="${this.escapeHtml(nb.id)}" aria-label="นำออก">×</button></div>`).join('')}<div class="dek71-material-add"><select aria-label="เลือกสมุดหรือ PDF"><option value="">เลือกสมุดหรือ PDF ที่มีอยู่</option>${options}</select><button type="button" class="dek71-add-material">เพิ่มในบท</button><label class="dek71-upload-label">อัปโหลด PDF<input type="file" class="dek71-upload-pdf" accept="application/pdf" hidden></label></div></div></details><div class="dek71-checks"><label class="${progress[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="content" data-id="${this.escapeHtml(id)}" ${progress[id] ? 'checked' : ''}> เก็บเนื้อหา</label><label class="${practice[id] ? 'checked' : ''}"><input type="checkbox" class="dek71-check" data-kind="practice" data-id="${this.escapeHtml(id)}" ${practice[id] ? 'checked' : ''}> ทำโจทย์</label></div></div>`;
       }).join('')}</div></section>`).join('');
       const percent = Math.round(done / total * 100);
       const tabs = Object.keys(subjects).map((subject, index) => `<button type="button" class="dek71-subject-tab dek71-subject-${index} ${this.dek71Subject === subject ? 'active' : ''}" data-subject="${subject}">${subject}</button>`).join('');
@@ -1048,6 +1056,46 @@
     }
 
     bindDek71Checks() {
+      const refresh = () => {
+        const scroller = this.container.querySelector('.dek71-main');
+        const scrollTop = scroller?.scrollTop || 0;
+        const expanded = Array.from(this.container.querySelectorAll('.dek71-chapter-detail')).filter(el => el.open).map(el => el.closest('.dek71-materials')?.dataset.id || el.querySelector('.dek71-materials')?.dataset.id);
+        this.render();
+        this.container.querySelectorAll('.dek71-chapter-detail').forEach(el => { el.open = expanded.includes(el.querySelector('.dek71-materials')?.dataset.id); });
+        const nextScroller = this.container.querySelector('.dek71-main');
+        if (nextScroller) nextScroller.scrollTop = scrollTop;
+      };
+      const materialsKey = `farmnotes_dek71_materials_${this.userId || 'local'}`;
+      const changeMaterial = (chapterId, notebookId, add) => {
+        let materials = {};
+        try { materials = JSON.parse(localStorage.getItem(materialsKey) || '{}'); } catch (e) {}
+        const ids = new Set(materials[chapterId] || []);
+        if (add) ids.add(notebookId); else ids.delete(notebookId);
+        materials[chapterId] = Array.from(ids);
+        localStorage.setItem(materialsKey, JSON.stringify(materials));
+        refresh();
+      };
+      this.container.querySelectorAll('.dek71-add-material').forEach(btn => btn.addEventListener('click', () => {
+        const area = btn.closest('.dek71-materials');
+        const notebookId = area.querySelector('select').value;
+        if (notebookId) changeMaterial(area.dataset.id, notebookId, true);
+      }));
+      this.container.querySelectorAll('.dek71-upload-pdf').forEach(input => input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        if (!file || !window.PDFEngine) return;
+        const chapterId = input.closest('.dek71-materials').dataset.id;
+        try {
+          const notebook = await window.PDFEngine.importPDF(file, window.Storage);
+          this.dek71Notebooks = await window.Storage.getAllNotebooks();
+          changeMaterial(chapterId, notebook.id, true);
+        } catch (err) {
+          if (window.CustomDialog?.alert) window.CustomDialog.alert('นำเข้า PDF ไม่สำเร็จ', err.message);
+        }
+      }));
+      this.container.querySelectorAll('.dek71-remove-material').forEach(btn => btn.addEventListener('click', () => {
+        changeMaterial(btn.closest('.dek71-materials').dataset.id, btn.dataset.nb, false);
+      }));
+      this.container.querySelectorAll('.dek71-open-material').forEach(btn => btn.addEventListener('click', () => this.app.openNotebook(btn.dataset.nb)));
       document.querySelectorAll('.dek71-subject-tab').forEach(tab => tab.addEventListener('click', () => {
         const scrollTop = this.container.querySelector('.dek71-main')?.scrollTop || 0;
         this.dek71Subject = tab.dataset.subject;
@@ -1067,11 +1115,7 @@
         try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
         progress[box.dataset.id] = box.checked;
         localStorage.setItem(key, JSON.stringify(progress));
-        const scroller = this.container.querySelector('.dek71-main');
-        const scrollTop = scroller ? scroller.scrollTop : 0;
-        this.render();
-        const nextScroller = this.container.querySelector('.dek71-main');
-        if (nextScroller) nextScroller.scrollTop = scrollTop;
+        refresh();
       }));
     }
 

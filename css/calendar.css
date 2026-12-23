@@ -1550,6 +1550,17 @@
 .dek71-chapter.done span { color:#166534; text-decoration:none; font-weight:700; }
 .dek71-chapter.done .dek71-number { background:#bbf7d0; color:#166534; }
 .dek71-chapter-name { flex:1; min-width:0; }
+.dek71-chapter-detail { flex:1; min-width:0; }
+.dek71-chapter-detail summary { display:block; padding:0; cursor:pointer; font-weight:700; color:inherit; }
+.dek71-chapter-detail summary small { display:block; color:#64748b; font-weight:500; margin-top:3px; }
+.dek71-materials { margin:10px 0 2px; padding:10px; border-radius:10px; background:#f8fafc; }
+.dek71-material { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.dek71-open-material { flex:1; text-align:left; border:0; border-radius:8px; background:#e0e7ff; color:#3730a3; padding:8px; cursor:pointer; }
+.dek71-remove-material { border:0; background:#fee2e2; color:#b91c1c; border-radius:8px; padding:6px 10px; cursor:pointer; }
+.dek71-material-add { display:flex; gap:6px; flex-wrap:wrap; }
+.dek71-material-add select { flex:1; min-width:140px; max-width:100%; padding:7px; border:1px solid #cbd5e1; border-radius:8px; }
+.dek71-material-add button { border:0; border-radius:8px; padding:7px 10px; background:#4f46e5; color:#fff; font-weight:700; cursor:pointer; }
+.dek71-upload-label { border:1px solid #4f46e5; border-radius:8px; padding:7px 10px; color:#4338ca; font-weight:700; cursor:pointer; }
 .dek71-checks { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; }
 .dek71-checks label { white-space:nowrap; padding:5px 8px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; }
 .dek71-checks label.checked { background:#dcfce7; border-color:#86efac; color:#166534; }
