@@ -1046,8 +1046,11 @@
 
     bindDek71Checks() {
       document.querySelectorAll('.dek71-subject-tab').forEach(tab => tab.addEventListener('click', () => {
+        const scrollTop = this.container.querySelector('.dek71-main')?.scrollTop || 0;
         this.dek71Subject = tab.dataset.subject;
         this.render();
+        const scroller = this.container.querySelector('.dek71-main');
+        if (scroller) scroller.scrollTop = scrollTop;
       }));
       document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', async () => {
         const approved = await window.CustomDialog.confirm('ยืนยันความคืบหน้า', `เปลี่ยนสถานะบท “${box.dataset.id.split('|').pop()}” หรือไม่?`);
