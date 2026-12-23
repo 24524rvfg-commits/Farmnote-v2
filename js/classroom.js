@@ -330,8 +330,16 @@
       }
     }
 
+    openForChapterImport(onImported, source = 'drive') {
+      this._chapterImportCallback = onImported;
+      this.open();
+      if (source === 'drive') document.getElementById('tab-cr-drive')?.click();
+      else document.getElementById('tab-cr-courses')?.click();
+    }
+
     close() {
       this._imagePickCallback = null;
+      this._chapterImportCallback = null;
       if (!this.modal) return;
       this.modal.classList.add('hidden');
     }
@@ -872,9 +880,12 @@
           }
         });
 
-        // Step 3: Success! Close modal and open newly created notebook immediately!
+        // Step 3: Link to a chapter when launched from the Dek71 checklist.
+        const chapterCallback = this._chapterImportCallback;
         this.close();
-        if (this.app && typeof this.app.openNotebook === 'function') {
+        if (chapterCallback) {
+          await chapterCallback(nb);
+        } else if (this.app && typeof this.app.openNotebook === 'function') {
           this.app.openNotebook(nb.id);
         } else if (this.app && this.app.editor) {
           this.app.editor.openNotebook(nb.id);
