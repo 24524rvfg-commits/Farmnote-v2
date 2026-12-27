@@ -617,7 +617,7 @@ window.CanvasEngine = class CanvasEngine {
         if (view && view.canvasReady && Math.abs((view.dpr || 1.5) - targetDpr) >= 0.25) {
           const limit = navigator.deviceMemory <= 4 ? 2048 : 2800;
           const capped = Math.min(targetDpr, limit / Math.max(view.width, view.height));
-          if (Math.abs(view.dpr - capped) >= 0.25) await this._upgradePageResolution(view, capped);
+          if (Math.abs((view.dpr || 1.5) - capped) >= 0.25) await this._upgradePageResolution(view, capped);
         }
       }
     }, 200);
@@ -625,7 +625,7 @@ window.CanvasEngine = class CanvasEngine {
 
   async _upgradePageResolution(view, newDpr) {
     if (!view || !view.canvasReady || view.canvasLoading) return;
-    if (Math.abs(view.dpr - newDpr) < 0.15) return;
+    if (Math.abs((view.dpr || 1.5) - newDpr) < 0.15) return;
 
     view._renderSession = (view._renderSession || 0) + 1;
     const session = view._renderSession;

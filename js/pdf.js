@@ -124,27 +124,35 @@ window.PDFEngine = {
       console.warn('Failed to save cover thumbnail:', err);
     }
 
-    // Create page objects for ALL pages so the notebook structure is ready instantly.
-    // Keep each page orientation without rasterizing the entire document.
-    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-      const assetId = `asset-${notebookId}-page-${pageNum}`;
-      const layout = pageNum === 1 ? firstLayoutVp : (await pdfDoc.getPage(pageNum)).getViewport({ scale: 1 });
-      const width = pageNum === 1 ? firstW : (layout.width > layout.height ? 1066 : 794);
-      const pageObj = {
-        id:         `page-${notebookId}-${pageNum}`,
-        notebookId,
-        index:      pageNum - 1,
-        width,
-        height:     pageNum === 1 ? firstH : Math.round(width * layout.height / layout.width),
-        template:   'pdf',
-        pdfAssetId: assetId,
-        pdfPageNum: pageNum,
-        strokes:    [],
-        textBoxes:  [],
-        images:     []
-      };
-      await storage.savePage(pageObj);
-      onProgress?.(pageNum, numPages);
+    // Create page objects for ALL pages so the notebook structure is ready quickly.
+    // Keep each page orientation without rasterizing the entire document; batch metadata reads and writes.
+    const BATCH_SIZE = 16;
+    let savedCount = 0;
+    for (let start = 1; start <= numPages; start += BATCH_SIZE) {
+      const end = Math.min(numPages, start + BATCH_SIZE - 1);
+      const batchNums = [];
+      for (let pageNum = start; pageNum <= end; pageNum++) batchNums.push(pageNum);
+      await Promise.all(batchNums.map(async (pageNum) => {
+        const assetId = `asset-${notebookId}-page-${pageNum}`;
+        const layout = pageNum === 1 ? firstLayoutVp : (await pdfDoc.getPage(pageNum)).getViewport({ scale: 1 });
+        const width = pageNum === 1 ? firstW : (layout.width > layout.height ? 1066 : 794);
+        const pageObj = {
+          id:         `page-${notebookId}-${pageNum}`,
+          notebookId,
+          index:      pageNum - 1,
+          width,
+          height:     pageNum === 1 ? firstH : Math.round(width * layout.height / layout.width),
+          template:   'pdf',
+          pdfAssetId: assetId,
+          pdfPageNum: pageNum,
+          strokes:    [],
+          textBoxes:  [],
+          images:     []
+        };
+        await storage.savePage(pageObj);
+        savedCount++;
+        onProgress?.(savedCount, numPages);
+      }));
     }
 
     await storage.saveNotebook(notebook);
