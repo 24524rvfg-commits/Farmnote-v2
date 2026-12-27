@@ -695,3 +695,26 @@ window.WakeLockManager = {
     return !!(this.wakeLock && !this.wakeLock.released);
   }
 };
+
+
+// Load optional libraries once, retrying failed requests on the next use.
+const farmNotesLibraries = {'pdfjsLib': 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'PDFLib': 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'Tesseract': 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'};
+const pendingLibraries = new Map();
+window.loadFarmNotesLibrary = function (name) {
+  if (window[name]) return Promise.resolve(window[name]);
+  if (!pendingLibraries.has(name)) {
+    const ready = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.crossOrigin = 'anonymous';
+      script.src = farmNotesLibraries[name];
+      script.onload = () => window[name] ? resolve(window[name]) : script.onerror();
+      script.onerror = () => {
+        script.remove();
+        reject(new Error('โหลด ' + name + ' ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต'));
+      };
+      document.head.appendChild(script);
+    });
+    pendingLibraries.set(name, ready.finally(() => pendingLibraries.delete(name)));
+  }
+  return pendingLibraries.get(name);
+};

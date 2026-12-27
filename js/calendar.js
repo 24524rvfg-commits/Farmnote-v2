@@ -812,8 +812,10 @@
       const groups = Object.entries(subjects).flatMap(([subject, grades]) => Object.entries(grades).map(([grade, text]) => ({ subject, grade, chapters: text.split('|') })));
       const total = groups.reduce((n, group) => n + group.chapters.length, 0);
       const done = groups.reduce((n, group) => n + group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
+      this.dek71Counts = { content: done, total };
       const practiceDone = groups.reduce((n, group) => n + group.chapters.filter(chapter => practice[`${group.subject}|${group.grade}|${chapter}`]).length, 0);
       const days = date => Math.max(0, Math.ceil((new Date(date) - new Date()) / 86400000));
+      this.dek71Counts.practice = practiceDone;
       const rows = groups.filter(group => group.subject === this.dek71Subject).map((group, groupIndex) => `<section class="dek71-group dek71-subject-${Object.keys(subjects).indexOf(group.subject)}"><div class="dek71-grade-heading"><span><strong>${group.subject}</strong><small>${group.grade}</small></span><b>เนื้อหา ${group.chapters.filter(chapter => progress[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length} · โจทย์ ${group.chapters.filter(chapter => practice[`${group.subject}|${group.grade}|${chapter}`]).length}/${group.chapters.length}</b></div><div class="dek71-chapters">${group.chapters.map((chapter, index) => {
         const id = `${group.subject}|${group.grade}|${chapter}`;
         const linked = (materials[id] || []).map(nbId => this.dek71Notebooks.find(nb => nb.id === nbId)).filter(Boolean);
@@ -1083,7 +1085,9 @@
         overlay.className = 'dek71-picker-overlay';
         overlay.innerHTML = `<div class="dek71-picker"><div class="dek71-picker-head"><h3>เลือกสมุดหรือ PDF</h3><button type="button" class="dek71-picker-close" aria-label="ปิด">×</button></div><input class="dek71-picker-search" type="search" placeholder="ค้นหาชื่อสมุด"><div class="dek71-picker-grid"></div></div>`;
         document.body.appendChild(overlay);
-        const close = () => overlay.remove();
+        const covers = this.app.libraryController.observeCovers();
+        const cards = new Map();
+        const close = () => { covers.close(); overlay.remove(); };
         overlay.querySelector('.dek71-picker-close').addEventListener('click', close);
         overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
         const grid = overlay.querySelector('.dek71-picker-grid');
@@ -1093,13 +1097,18 @@
           const notebooks = this.dek71Notebooks.filter(nb => !nb.trashed && !linked.has(nb.id) && (nb.title || '').toLowerCase().includes(query));
           if (!notebooks.length) grid.textContent = 'ไม่พบสมุดที่เลือกได้';
           notebooks.forEach(nb => {
+            if (cards.has(nb.id)) {
+              grid.appendChild(cards.get(nb.id));
+              return;
+            }
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'dek71-picker-card';
             card.innerHTML = `<div class="notebook-cover" style="background-color:${/^#[0-9a-f]{3,8}$/i.test(nb.coverColor || '') ? nb.coverColor : '#FF9500'}"><div class="cover-band"></div><div class="cover-icon"><i class="fa-solid ${/^fa-[a-z0-9-]+$/.test(nb.coverIcon || '') ? nb.coverIcon : 'fa-book'}"></i></div><div class="cover-title-text">${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</div></div><span>${this.escapeHtml(nb.title || 'ไม่มีชื่อ')}</span>`;
             card.addEventListener('click', () => { close(); changeMaterial(area.dataset.id, nb.id, true); });
             grid.appendChild(card);
-            this.app.libraryController?.loadNotebookCoverPreview(card, nb);
+            cards.set(nb.id, card);
+            covers.add(card, nb);
           });
         };
         overlay.querySelector('.dek71-picker-search').addEventListener('input', paint);
@@ -1147,19 +1156,25 @@
         try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
         progress[box.dataset.id] = box.checked;
         localStorage.setItem(key, JSON.stringify(progress));
-        refresh();
+        if (!box.isConnected) return;
+        box.closest('label').classList.toggle('checked', box.checked);
+        const row = box.closest('.dek71-chapter');
+        row.classList.toggle('done', !row.querySelector('input.dek71-check:not(:checked)'));
+        const group = row.closest('.dek71-group');
+        const count = type => group.querySelectorAll(`[data-kind="${type}"]:checked`).length;
+        const size = group.querySelectorAll('.dek71-chapter').length;
+        group.querySelector('.dek71-grade-heading b').textContent =
+          `เนื้อหา ${count('content')}/${size} · โจทย์ ${count('practice')}/${size}`;
+        const counts = this.dek71Counts;
+        counts[kind] += box.checked ? 1 : -1;
+        const percent = Math.round(counts[kind] * 100 / counts.total);
+        const track = this.container.querySelector(kind === 'practice' ? '.dek71-practice-track' : '.dek71-progress-track');
+        track.firstElementChild.style.width = percent + '%';
+        track.previousElementSibling.querySelector('span').textContent = `${counts[kind]} / ${counts.total} บท · ${percent}%`;
       }));
     }
 
     bindTabEvents() {
-      document.querySelectorAll('.dek71-check').forEach(box => box.addEventListener('change', () => {
-        const key = `farmnotes_dek71_progress_${this.userId || 'local'}`;
-        let progress = {};
-        try { progress = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
-        progress[box.dataset.id] = box.checked;
-        localStorage.setItem(key, JSON.stringify(progress));
-        this.render();
-      }));
       // Tab switcher
       document.querySelectorAll('.cal-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {

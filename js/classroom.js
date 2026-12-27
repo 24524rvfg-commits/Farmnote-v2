@@ -974,14 +974,14 @@
           /^\s*(<!doctype\s+html|<html[\s>])/i.test(headerSample);
 
         if (isHtmlFile) {
-          const htmlText = await blob.text();
+          const htmlText = await blob.slice(0, 65536).text();
           const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
           const rawTitle = titleMatch ? titleMatch[1].trim() : '';
           const cleanHtmlName = rawTitle || (fileName ? fileName.replace(/\.(html|htm)$/i, '') : '') || `Drive_HTML_${Date.now()}`;
           const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
           const htmlAssetId = `asset-${id}-html`;
 
-          await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+          await window.Storage.saveAsset(htmlAssetId, new Blob([blob], { type: 'text/html;charset=utf-8' }));
           const nb = {
             id,
             title: cleanHtmlName,

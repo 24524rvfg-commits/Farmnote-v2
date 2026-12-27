@@ -615,7 +615,9 @@ window.CanvasEngine = class CanvasEngine {
       for (const idx of pagesToUpgrade) {
         const view = this.pageViews[idx];
         if (view && view.canvasReady && Math.abs((view.dpr || 1.5) - targetDpr) >= 0.25) {
-          await this._upgradePageResolution(view, targetDpr);
+          const limit = navigator.deviceMemory <= 4 ? 2048 : 2800;
+          const capped = Math.min(targetDpr, limit / Math.max(view.width, view.height));
+          if (Math.abs((view.dpr || 1.5) - capped) >= 0.25) await this._upgradePageResolution(view, capped);
         }
       }
     }, 200);
@@ -623,7 +625,7 @@ window.CanvasEngine = class CanvasEngine {
 
   async _upgradePageResolution(view, newDpr) {
     if (!view || !view.canvasReady || view.canvasLoading) return;
-    if (Math.abs(view.dpr - newDpr) < 0.15) return;
+    if (Math.abs((view.dpr || 1.5) - newDpr) < 0.15) return;
 
     view._renderSession = (view._renderSession || 0) + 1;
     const session = view._renderSession;
@@ -843,7 +845,8 @@ window.CanvasEngine = class CanvasEngine {
       entries.forEach(entry => {
         const idx = parseInt(entry.target.dataset.pageIndex, 10);
         const view = this.pageViews[idx];
-        if (!view) return;
+        if (!view || view.container !== entry.target) return;
+        if (!entry.isIntersecting && !view.canvasReady && !view.canvasLoading) return;
 
         if (entry.isIntersecting) {
           if (!view.canvasReady && !view.canvasLoading) {
@@ -859,7 +862,7 @@ window.CanvasEngine = class CanvasEngine {
             isVisibleInVp = (cRect.bottom >= vpRect.top - 400 && cRect.top <= vpRect.bottom + 400);
           }
           // Recycle VRAM only if truly offscreen AND >2 pages away
-          if (!isVisibleInVp && distFromCurrent > 2 && view.canvasReady) {
+          if (!isVisibleInVp && distFromCurrent > 2 && (view.canvasReady || view.canvasLoading)) {
             this._destroyPageCanvases(view);
           }
         }
@@ -876,24 +879,30 @@ window.CanvasEngine = class CanvasEngine {
     // ── Proactive VRAM Guard & Visible Page Recovery ─────────────────────────────
     // Single bound listener (no leak across loadPages calls) ensures visible pages
     // NEVER stay blank white even when zoomed out or when IntersectionObserver misses.
+    let retained = new Set();
     this._ensureVisiblePagesInitialized = () => {
       if (!this.viewport || !this.pageViews || !this.pageViews.length) return;
       const currentIdx = this.activePageIndex || 0;
       const keepRange = 2;
       const vpRect = this.viewport.getBoundingClientRect();
 
-      this.pageViews.forEach((v, i) => {
-        if (!v || !v.container) return;
-        const cRect = v.container.getBoundingClientRect();
-        const isNearViewport = (cRect.bottom >= vpRect.top - 500 && cRect.top <= vpRect.bottom + 500);
-        if (isNearViewport) {
-          if (!v.canvasReady && !v.canvasLoading) {
+      const near = new Set();
+      for (const step of [-1, 1]) {
+        for (let i = currentIdx + (step < 0 ? -1 : 0); this.pageViews[i]; i += step) {
+          const v = this.pageViews[i];
+          const rect = v.container.getBoundingClientRect();
+          if (rect.bottom < vpRect.top - 500 || rect.top > vpRect.bottom + 500) {
+            if (Math.abs(i - currentIdx) > keepRange) break;
+          } else if (!v.canvasReady && !v.canvasLoading) {
             this._initPageCanvases(v);
           }
-        } else if (v.canvasReady && Math.abs(i - currentIdx) > keepRange) {
-          this._destroyPageCanvases(v);
+          near.add(v);
         }
-      });
+      }
+      for (const view of retained) {
+        if (!near.has(view) && view.canvasReady) this._destroyPageCanvases(view);
+      }
+      retained = near;
     };
 
     if (this._onViewportVramScroll) {
@@ -901,11 +910,12 @@ window.CanvasEngine = class CanvasEngine {
     }
     let _vramGuardTimer = null;
     this._onViewportVramScroll = () => {
+      if (this.isDrawing) return;
       this.updateActivePageOnScroll();
       if (!_vramGuardTimer) {
         _vramGuardTimer = setTimeout(() => {
           _vramGuardTimer = null;
-          if (this._ensureVisiblePagesInitialized) this._ensureVisiblePagesInitialized();
+          if (!this.isDrawing && this._ensureVisiblePagesInitialized) this._ensureVisiblePagesInitialized();
         }, 80);
       }
     };
@@ -1084,7 +1094,7 @@ window.CanvasEngine = class CanvasEngine {
     // Cap DPR dynamically so max canvas texture dimension NEVER exceeds 2800px.
     // This allows ultra-sharp Retina/4K rendering without GPU thrashing.
     const maxDim = Math.max(width, height);
-    const maxAllowedDim = 2800;
+    const maxAllowedDim = navigator.deviceMemory <= 4 ? 2048 : 2800;
     const autoCapDpr = maxDim > 0 ? (maxAllowedDim / maxDim) : 2.5;
 
     let dpr = Math.min(autoCapDpr, Math.max(1.5, Math.min(2.75, effectiveDpr)));
@@ -1238,6 +1248,7 @@ window.CanvasEngine = class CanvasEngine {
                 const vecScale  = (width * dpr) / unscaledVp.width;
                 const vecVp     = pdfPage.getViewport({ scale: vecScale });
 
+                if (this.isDrawing || view._renderSession !== session) return;
                 const vecCanvas = document.createElement('canvas');
                 vecCanvas.width  = Math.round(vecVp.width);
                 vecCanvas.height = Math.round(vecVp.height);
@@ -1347,7 +1358,7 @@ window.CanvasEngine = class CanvasEngine {
 
       view.canvasReady = true;
     } finally {
-      view.canvasLoading = false;
+      if (view._renderSession === session) view.canvasLoading = false;
     }
   }
 
@@ -3101,18 +3112,19 @@ window.CanvasEngine = class CanvasEngine {
     const viewportRect = this.viewport.getBoundingClientRect();
     const viewportCenter = viewportRect.top + viewportRect.height / 2;
 
-    let closestIndex = 0;
-    let minDistance = Infinity;
-
-    this.pageViews.forEach((view, idx) => {
-      const pageRect = view.container.getBoundingClientRect();
-      const pageCenter = pageRect.top + pageRect.height / 2;
-      const dist = Math.abs(viewportCenter - pageCenter);
-      if (dist < minDistance) {
-        minDistance = dist;
-        closestIndex = idx;
-      }
-    });
+    // Pages are vertically ordered, even when their heights differ.
+    const center = index => {
+      const rect = this.pageViews[index].container.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    let low = 0, high = this.pageViews.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (center(mid) < viewportCenter) low = mid + 1;
+      else high = mid;
+    }
+    const closestIndex = low && viewportCenter - center(low - 1) <= center(low) - viewportCenter
+      ? low - 1 : low;
 
     if (closestIndex !== this.activePageIndex) {
       this.activePageIndex = closestIndex;
@@ -4596,7 +4608,7 @@ window.CanvasEngine = class CanvasEngine {
       lensWindow.document.close();
 
       // OCR background scan for instant question search
-      if (window.Tesseract) {
+      if (await window.loadFarmNotesLibrary('Tesseract').catch(() => null)) {
         try {
           window.Tesseract.recognize(blob, 'eng+tha').then(res => {
             if (res && res.data && res.data.text && res.data.text.trim()) {

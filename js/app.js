@@ -96,14 +96,14 @@ class App {
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(name);
 
     if (isHtml) {
-      const htmlText = await file.text();
+      const htmlText = await file.slice(0, 65536).text();
       const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       const rawTitle = titleMatch ? titleMatch[1].trim() : '';
       const title = rawTitle || name.replace(/\.(html|htm)$/i, '') || 'HTML Document';
       const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const htmlAssetId = `asset-${id}-html`;
 
-      await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+      await window.Storage.saveAsset(htmlAssetId, new Blob([file], { type: 'text/html;charset=utf-8' }));
       const nb = {
         id,
         title,
@@ -166,23 +166,36 @@ class App {
     }
   }
 
+  closeHtmlViewer() {
+    const frame = document.getElementById('html-viewer-iframe');
+    this.htmlRequest = null;
+    if (!frame || !this._currentHtmlBlobUrl) return;
+    try {
+      if (this.htmlPositionKey && (frame.contentWindow.location.href === this._currentHtmlBlobUrl || frame.hasAttribute('srcdoc'))) {
+        localStorage.setItem(this.htmlPositionKey, String(frame.contentWindow.scrollY));
+      }
+    } catch {}
+    frame.onload = null;
+    frame.removeAttribute('srcdoc');
+    frame.src = 'about:blank';
+    document.getElementById('btn-html-open-tab').onclick = null;
+    URL.revokeObjectURL(this._currentHtmlBlobUrl);
+    this._currentHtmlBlobUrl = null;
+  }
+
   showLibrary() {
+    this.closeHtmlViewer();
     if (this.editorScreen) this.editorScreen.classList.remove('active');
     if (this.calendarScreen) this.calendarScreen.classList.remove('active');
     if (this.htmlViewerScreen) this.htmlViewerScreen.classList.remove('active');
     if (this.libraryScreen) this.libraryScreen.classList.add('active');
-    const iframe = document.getElementById('html-viewer-iframe');
-    if (iframe) iframe.srcdoc = '';
-    if (this._currentHtmlBlobUrl) {
-      URL.revokeObjectURL(this._currentHtmlBlobUrl);
-      this._currentHtmlBlobUrl = null;
-    }
     if (this.libraryController) {
       this.libraryController.loadLibrary();
     }
   }
 
   showCalendar(tab = 'calendar') {
+    this.closeHtmlViewer();
     if (this.libraryScreen) this.libraryScreen.classList.remove('active');
     if (this.editorScreen) this.editorScreen.classList.remove('active');
     if (this.htmlViewerScreen) this.htmlViewerScreen.classList.remove('active');
@@ -194,6 +207,7 @@ class App {
   }
 
   async openNotebook(notebookId) {
+    this.closeHtmlViewer();
     const nb = await window.Storage.getNotebook(notebookId);
     if (nb && nb.template === 'html') {
       await this.openHtmlNotebook(nb);
@@ -211,6 +225,7 @@ class App {
   }
 
   async openHtmlNotebook(nb) {
+    this.closeHtmlViewer();
     if (!this.htmlViewerScreen) return;
     if (this.libraryScreen) this.libraryScreen.classList.remove('active');
     if (this.calendarScreen) this.calendarScreen.classList.remove('active');
@@ -222,17 +237,23 @@ class App {
 
     const iframe = document.getElementById('html-viewer-iframe');
     const assetId = nb.htmlAssetId || `asset-${nb.id}-html`;
-    const blob = await window.Storage.getAsset(assetId);
-    let htmlText = '';
-    if (blob instanceof Blob) {
-      htmlText = await blob.text();
-    } else if (typeof blob === 'string') {
-      htmlText = blob;
-    }
-
-    if (iframe) {
-      iframe.srcdoc = htmlText || '<body style="background:#0f172a;color:#fff;font-family:sans-serif;padding:24px;">ไม่พบข้อมูล HTML</body>';
-    }
+    const request = this.htmlRequest = {};
+    const asset = await window.Storage.getAsset(assetId);
+    if (request !== this.htmlRequest) return;
+    const html = new Blob([asset || '<p>ไม่พบข้อมูล HTML</p>'], { type: 'text/html;charset=utf-8' });
+    const inline = location.protocol === 'file:' ? await html.text() : null;
+    if (request !== this.htmlRequest) return;
+    const url = this._currentHtmlBlobUrl = URL.createObjectURL(html);
+    this.htmlPositionKey = 'farmnotes_html_scroll_' + nb.id;
+    iframe.onload = () => {
+      try {
+        if (inline === null && iframe.contentWindow.location.href !== url) return;
+        const y = Number(localStorage.getItem(this.htmlPositionKey));
+        if (y > 0) iframe.contentWindow.scrollTo(0, y);
+      } catch {}
+    };
+    if (inline === null) iframe.src = url;
+    else iframe.srcdoc = inline;
 
     const btnBack = document.getElementById('btn-html-back');
     if (btnBack && !btnBack._bound) {
@@ -242,12 +263,7 @@ class App {
 
     const btnOpenTab = document.getElementById('btn-html-open-tab');
     if (btnOpenTab) {
-      btnOpenTab.onclick = () => {
-        if (this._currentHtmlBlobUrl) URL.revokeObjectURL(this._currentHtmlBlobUrl);
-        const outBlob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
-        this._currentHtmlBlobUrl = URL.createObjectURL(outBlob);
-        window.open(this._currentHtmlBlobUrl, '_blank');
-      };
+      btnOpenTab.onclick = () => window.open(url, '_blank', 'noopener');
     }
   }
 }
