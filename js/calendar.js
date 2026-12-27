@@ -1133,8 +1133,14 @@
           changeMaterial(chapterId, notebook.id, true);
         }, btn.dataset.source);
       }));
-      this.container.querySelectorAll('.dek71-remove-material').forEach(btn => btn.addEventListener('click', () => {
-        changeMaterial(btn.closest('.dek71-materials').dataset.id, btn.dataset.nb, false);
+      this.container.querySelectorAll('.dek71-remove-material').forEach(btn => btn.addEventListener('click', async () => {
+        const chapterId = btn.closest('.dek71-materials').dataset.id;
+        const title = btn.closest('.dek71-material').querySelector('.dek71-open-material').textContent;
+        const approved = await window.CustomDialog.confirm(
+          'เอาเอกสารออกจากบทนี้?',
+          `เอา “${title}” ออกจากบท “${chapterId.split('|').pop()}” หรือไม่? สมุดหรือ PDF จะยังอยู่ในคลัง`
+        );
+        if (approved && btn.isConnected) changeMaterial(chapterId, btn.dataset.nb, false);
       }));
       this.container.querySelectorAll('.dek71-open-material').forEach(btn => btn.addEventListener('click', () => this.app.openNotebook(btn.dataset.nb)));
       document.querySelectorAll('.dek71-subject-tab').forEach(tab => tab.addEventListener('click', () => {
