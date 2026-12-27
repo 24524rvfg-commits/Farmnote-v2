@@ -1085,8 +1085,8 @@
         overlay.className = 'dek71-picker-overlay';
         overlay.innerHTML = `<div class="dek71-picker"><div class="dek71-picker-head"><h3>เลือกสมุดหรือ PDF</h3><button type="button" class="dek71-picker-close" aria-label="ปิด">×</button></div><input class="dek71-picker-search" type="search" placeholder="ค้นหาชื่อสมุด"><div class="dek71-picker-grid"></div></div>`;
         document.body.appendChild(overlay);
-        const covers = this.app.libraryController.observeCovers();
         const cards = new Map();
+        const covers = this.app.libraryController.observeCovers(cards);
         const close = () => { covers.close(); overlay.remove(); };
         overlay.querySelector('.dek71-picker-close').addEventListener('click', close);
         overlay.addEventListener('click', e => { if (e.target === overlay) close(); });

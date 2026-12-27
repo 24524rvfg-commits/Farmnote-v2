@@ -135,13 +135,13 @@ window.LibraryController = class LibraryController {
     }
   }
 
-  observeCovers() {
+  observeCovers(cards) {
     const pending = new Map();
     const observer = new IntersectionObserver(entries => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting || !target.isConnected || !pending.has(target)) continue;
         observer.unobserve(target);
-        this.loadNotebookCoverPreview(target, pending.get(target));
+        this.loadNotebookCoverPreview(target, pending.get(target), cards);
         pending.delete(target);
       }
     }, { rootMargin: '180px' });
@@ -155,8 +155,8 @@ window.LibraryController = class LibraryController {
     const previousCards = this.bookCards;
     if (this.renderedBooks !== notebooks || this.renderedFilter !== this.currentFilter) {
       this.covers?.close();
-      this.covers = this.observeCovers();
       this.bookCards = new Map();
+      this.covers = this.observeCovers(this.bookCards);
       this.renderedBooks = notebooks;
       this.renderedFilter = this.currentFilter;
     }
@@ -313,7 +313,7 @@ window.LibraryController = class LibraryController {
     });
   }
 
-  async loadNotebookCoverPreview(card, nb) {
+  async loadNotebookCoverPreview(card, nb, cards) {
     const coverEl = card.querySelector('.notebook-cover');
     if (!coverEl) return;
 
@@ -378,7 +378,7 @@ window.LibraryController = class LibraryController {
       const image = new Image();
       image.src = previewUrl;
       try { await image.decode(); } catch { return; }
-      if (this.bookCards.get(nb.id) !== card) return;
+      if (cards.get(nb.id) !== card) return;
       image.className = 'cover-slide-img';
       image.alt = nb.title;
       coverEl.classList.add('has-slide-preview');
