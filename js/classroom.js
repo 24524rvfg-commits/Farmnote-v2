@@ -373,7 +373,8 @@
         const headers = { Authorization: 'Bearer ' + token };
         const folder = async (parent, name) => {
           const mimeType = 'application/vnd.google-apps.folder';
-          const q = `trashed=false and '${parent}' in parents and mimeType='${mimeType}' and name='${name}'`;
+          const escaped = name.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+          const q = `trashed=false and '${parent}' in parents and mimeType='${mimeType}' and name='${escaped}'`;
           const query = new URLSearchParams({ q, fields: 'files(id)', pageSize: '1' });
           const found = await fetch(api + '?' + query, { headers });
           if (!found.ok) throw new Error('ค้นหาโฟลเดอร์ไม่ได้ HTTP ' + found.status);
@@ -390,7 +391,11 @@
         };
         const run = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '-');
         const path = ['FarmNotes', ...(notebookId ? ['Notebooks'] : ['Backups', run])];
-        let destination;
+        const groups = new Map(window.Storage.getGroups().map(g => [g.id, g.name]));
+        const folders = new Map();
+        const names = new Set();
+        const safeName = value => value.replaceAll('/', '／').trim();
+        let destination, group;
         const upload = async (blob, part) => {
           if (!destination) {
             report('กำลังเตรียมโฟลเดอร์', path.join(' / '));
@@ -403,14 +408,19 @@
             link.textContent = 'เปิดโฟลเดอร์ใน Drive ↗';
             panel.querySelector('form').prepend(link);
           }
-          const name = `FarmNotes_${stamp}_${part}.farmnotes`;
+          if (!folders.has(group)) folders.set(group, await folder(destination, group));
+          const parent = folders.get(group);
+          const base = notebookId ? part + '_' + stamp : part;
+          let name = base + '.farmnotes';
+          for (let n = 2; names.has(parent + '/' + name); n++) name = base + ' (' + n + ').farmnotes';
+          names.add(parent + '/' + name);
           const label = `ไฟล์ที่ ${current}/${total}`;
           report('กำลังเชื่อมต่อ Drive · ' + label, name);
           const start = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
               'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) },
-            body: JSON.stringify({ name, parents: [destination] })
+            body: JSON.stringify({ name, parents: [parent] })
           });
           if (!start.ok) throw new Error('สร้างไฟล์ไม่ได้ HTTP ' + start.status);
           const session = start.headers.get('Location');
@@ -437,18 +447,17 @@
           saved++;
         };
         report('กำลังสร้างไฟล์สำรอง…');
-        if (notebookId) {
-          const nb = await window.Storage.getNotebook(notebookId);
-          if (!nb) throw new Error('ไม่พบสมุด');
-          await window.Storage.exportBatch([nb], (nb.title || 'Notebook').replaceAll('/', '_'), upload);
-        } else {
-          await window.Storage.downloadBackupFile((index, count, books) => {
-            current = index;
-            total = count;
-            report(`กำลังเตรียมไฟล์ที่ ${index}/${count}`, `${books} เล่ม · ตรวจสอบแล้ว ${saved} ไฟล์`);
-          }, upload);
+        const books = notebookId ? [await window.Storage.getNotebook(notebookId)] : await window.Storage.getAllNotebooks();
+        if (!books.length || !books[0]) throw new Error('ไม่พบสมุด');
+        total = books.length;
+        for (const nb of books) {
+          current = saved + 1;
+          group = nb.trashed ? 'ถังขยะ' : safeName(groups.get(nb.groupId) || '') || 'ยังไม่จัดกลุ่ม';
+          const title = safeName(nb.title || '') || 'ไม่มีชื่อ';
+          report(`กำลังเตรียมเล่มที่ ${current}/${total}`, group + ' / ' + title);
+          await window.Storage.exportBatch([nb], title, upload);
         }
-        report('ส่งออกสำเร็จ', `บันทึก ${saved} ไฟล์ใน ${path.join(' / ')}${saved > 1 ? ' · เก็บทุกส่วนไว้ด้วยกันเพื่อกู้คืนครบทุกเล่ม' : ''}`);
+        report('ส่งออกสำเร็จ', `บันทึก ${saved} เล่ม · ${saved} ไฟล์ใน ${path.join(' / ')} แยกตามกลุ่ม`);
         bar.value = 100;
       } catch (err) {
         bar.hidden = true;

@@ -476,8 +476,9 @@ window.Storage = {
     };
 
     // 1. Pages for this batch
-    const allPages = await getAllFromStore('pages');
-    const pages = allPages.filter(p => nbIds.has(p.notebookId));
+    const pages = notebooks.length === 1
+      ? await this.getPagesForNotebook(notebooks[0].id)
+      : (await getAllFromStore('pages')).filter(p => nbIds.has(p.notebookId));
 
     // 2. Needed asset IDs only
     const neededAssetIds = new Set();
@@ -517,7 +518,7 @@ window.Storage = {
       version: 1,
       exportedAt: new Date().toISOString(),
       part: partLabel,
-      groups: this.getGroups(),
+      groups: upload ? this.getGroups().filter(g => notebooks.some(nb => nb.groupId === g.id)) : this.getGroups(),
       notebooks,
       pages,
       assets
