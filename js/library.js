@@ -135,7 +135,30 @@ window.LibraryController = class LibraryController {
     }
   }
 
+  observeCovers() {
+    const pending = new Map();
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !target.isConnected || !pending.has(target)) continue;
+        observer.unobserve(target);
+        this.loadNotebookCoverPreview(target, pending.get(target));
+        pending.delete(target);
+      }
+    }, { rootMargin: '180px' });
+    return {
+      add(card, nb) { pending.set(card, nb); observer.observe(card); },
+      close() { observer.disconnect(); pending.clear(); }
+    };
+  }
+
   renderNotebooks(notebooks) {
+    if (this.renderedBooks !== notebooks || this.renderedFilter !== this.currentFilter) {
+      this.covers?.close();
+      this.covers = this.observeCovers();
+      this.bookCards = new Map();
+      this.renderedBooks = notebooks;
+      this.renderedFilter = this.currentFilter;
+    }
     this.grid.innerHTML = '';
 
     let filtered = notebooks || [];
@@ -200,6 +223,11 @@ window.LibraryController = class LibraryController {
     this.emptyState.classList.add('hidden');
 
     filtered.forEach(nb => {
+      const existing = this.bookCards.get(nb.id);
+      if (existing) {
+        this.grid.appendChild(existing);
+        return;
+      }
       const card = document.createElement('div');
       card.className = 'notebook-card';
       
@@ -268,7 +296,8 @@ window.LibraryController = class LibraryController {
       });
 
       this.grid.appendChild(card);
-      this.loadNotebookCoverPreview(card, nb);
+      this.bookCards.set(nb.id, card);
+      this.covers.add(card, nb);
     });
   }
 
@@ -290,7 +319,7 @@ window.LibraryController = class LibraryController {
       } catch (e) {}
     }
 
-    if (!previewUrl) {
+    if (!previewUrl && nb.template !== 'html') {
       try {
         // 2. Check notebook pages in IndexedDB
         const pages = await window.Storage.getPagesForNotebook(nb.id);
@@ -1084,14 +1113,14 @@ window.LibraryController = class LibraryController {
         let lastNb = null;
         for (const file of files) {
           try {
-            const htmlText = await file.text();
+            const htmlText = await file.slice(0, 65536).text();
             const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
             const rawTitle = titleMatch ? titleMatch[1].trim() : '';
             const title = rawTitle || file.name.replace(/\.(html|htm)$/i, '') || 'HTML Document';
             const id = 'nb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
             const htmlAssetId = `asset-${id}-html`;
 
-            await window.Storage.saveAsset(htmlAssetId, new Blob([htmlText], { type: 'text/html;charset=utf-8' }));
+            await window.Storage.saveAsset(htmlAssetId, new Blob([file], { type: 'text/html;charset=utf-8' }));
             const nb = {
               id,
               title,
@@ -1463,7 +1492,16 @@ window.LibraryController = class LibraryController {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
-    await window.Storage.saveNotebook(copy);
+    // A copy must be able to render untouched pages after deleting the original.
+    const raw = notebook.template === 'pdf' && await window.Storage.getAsset(`asset-${notebook.id}-raw-pdf`);
+    if (raw) await window.Storage.saveAsset(`asset-${newId}-raw-pdf`, raw);
+    if (notebook.template === 'html') {
+      const html = await window.Storage.getAsset(notebook.htmlAssetId || `asset-${notebook.id}-html`);
+      if (html) {
+        copy.htmlAssetId = `asset-${newId}-html`;
+        await window.Storage.saveAsset(copy.htmlAssetId, html);
+      }
+    }
 
     const originalPages = await window.Storage.getPagesForNotebook(notebook.id);
     for (let i = 0; i < originalPages.length; i++) {
@@ -1473,8 +1511,21 @@ window.LibraryController = class LibraryController {
         id: `page-${newId}-${i + 1}`,
         notebookId: newId
       };
+      if (p.pdfAssetId) {
+        const match = p.pdfAssetId.match(/-page-(\d+)$/);
+        const sourcePage = p.pdfPageNum || (match && Number(match[1]));
+        if (raw && sourcePage) {
+          pageCopy.pdfPageNum = sourcePage;
+          pageCopy.pdfAssetId = `asset-${newId}-page-${sourcePage}`;
+        } else {
+          const image = await window.Storage.getAsset(p.pdfAssetId);
+          pageCopy.pdfAssetId = `asset-${newId}-image-${i}`;
+          if (image) await window.Storage.saveAsset(pageCopy.pdfAssetId, image);
+        }
+      }
       await window.Storage.savePage(pageCopy);
     }
+    await window.Storage.saveNotebook(copy);
     this.loadLibrary();
   }
 

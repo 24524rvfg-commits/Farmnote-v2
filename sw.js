@@ -1,22 +1,22 @@
 // FarmNotes Service Worker — Network-First with Offline Cache Fallback
-const CACHE_NAME = 'farmnotes-cache-v2.14.69';
+const CACHE_NAME = 'farmnotes-cache-v2.15.0-rc.1';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  'css/reset.css?v=2.14.69',
-  'css/theme.css?v=2.14.69',
-  'css/library.css?v=2.14.69',
-  'css/editor.css?v=2.14.69',
-  'css/calendar.css?v=2.14.69',
-  'js/tools.js?v=2.14.69',
-  'js/storage.js?v=2.14.69',
-  'js/canvas.js?v=2.14.69',
-  'js/pdf.js?v=2.14.69',
-  'js/classroom.js?v=2.14.69',
-  'js/calendar.js?v=2.14.69',
-  'js/library.js?v=2.14.69',
-  'js/editor.js?v=2.14.69',
-  'js/app.js?v=2.14.69',
+  'css/reset.css?v=2.15.0-rc.1',
+  'css/theme.css?v=2.15.0-rc.1',
+  'css/library.css?v=2.15.0-rc.1',
+  'css/editor.css?v=2.15.0-rc.1',
+  'css/calendar.css?v=2.15.0-rc.1',
+  'js/tools.js?v=2.15.0-rc.1',
+  'js/storage.js?v=2.15.0-rc.1',
+  'js/canvas.js?v=2.15.0-rc.1',
+  'js/pdf.js?v=2.15.0-rc.1',
+  'js/classroom.js?v=2.15.0-rc.1',
+  'js/calendar.js?v=2.15.0-rc.1',
+  'js/library.js?v=2.15.0-rc.1',
+  'js/editor.js?v=2.15.0-rc.1',
+  'js/app.js?v=2.15.0-rc.1',
   'icon-192.png',
   'icon-512.png',
   'manifest.json'
@@ -25,8 +25,16 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS).catch((err) => {
-        console.warn('Some assets could not be precached:', err);
+      // Keep the reader and worker available for pages without a raster cache.
+      const pdfAssets = [
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'
+      ];
+      return Promise.allSettled([cache.addAll(STATIC_ASSETS), ...pdfAssets.map(url => cache.add(url))]).then(results => {
+        for (const result of results) {
+          if (result.status === 'rejected') console.warn('Precache failed:', result.reason);
+        }
       });
     })
   );

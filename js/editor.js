@@ -126,6 +126,20 @@ window.EditorController = class EditorController {
     }
   }
 
+  // Reuse identical serialized strokes across history entries. Strokes can be
+  // mutated in place, so compare their current contents before sharing.
+  snapshotStrokes(strokes = []) {
+    this.strokeHistory ||= new WeakMap();
+    return (strokes || []).map(stroke => {
+      const json = JSON.stringify(stroke);
+      if (!stroke || typeof stroke !== 'object') return json;
+      const previous = this.strokeHistory.get(stroke);
+      if (previous === json) return previous;
+      this.strokeHistory.set(stroke, json);
+      return json;
+    });
+  }
+
   saveUndoState(pageIndex) {
     if (Array.isArray(pageIndex)) {
       return this.saveMultiPageUndoState(pageIndex);
@@ -136,7 +150,7 @@ window.EditorController = class EditorController {
 
     const snapshot = {
       pageIndex: idx,
-      strokes: JSON.stringify(page.strokes || []),
+      strokes: this.snapshotStrokes(page.strokes),
       images: JSON.stringify(page.images || []),
       textBoxes: JSON.stringify(page.textBoxes || [])
     };
@@ -153,7 +167,7 @@ window.EditorController = class EditorController {
       const p = this.pages[idx];
       return {
         pageIndex: idx,
-        strokes: JSON.stringify(p ? (p.strokes || []) : []),
+        strokes: this.snapshotStrokes(p?.strokes),
         images: JSON.stringify(p ? (p.images || []) : []),
         textBoxes: JSON.stringify(p ? (p.textBoxes || []) : [])
       };
@@ -254,7 +268,7 @@ window.EditorController = class EditorController {
           const p = this.pages[item.pageIndex];
           return {
             pageIndex: item.pageIndex,
-            strokes: JSON.stringify(p ? (p.strokes || []) : []),
+            strokes: this.snapshotStrokes(p?.strokes),
             images: JSON.stringify(p ? (p.images || []) : []),
             textBoxes: JSON.stringify(p ? (p.textBoxes || []) : [])
           };
@@ -266,7 +280,7 @@ window.EditorController = class EditorController {
       previousState.multiPages.forEach(item => {
         const targetPage = this.pages[item.pageIndex];
         if (targetPage) {
-          targetPage.strokes = JSON.parse(item.strokes);
+          targetPage.strokes = item.strokes.map(value => JSON.parse(value));
           targetPage.images = JSON.parse(item.images);
           targetPage.textBoxes = JSON.parse(item.textBoxes);
           const view = this.canvasEngine.pageViews[item.pageIndex];
@@ -284,14 +298,14 @@ window.EditorController = class EditorController {
       return;
     }
 
-    const pageIndex = this.currentPageIndex;
+    const pageIndex = previousState.pageIndex;
     const page = this.pages[pageIndex];
     if (!page) return;
 
     // Snapshot current state for Redo
     const currentState = {
       pageIndex,
-      strokes: JSON.stringify(page.strokes || []),
+      strokes: this.snapshotStrokes(page.strokes),
       images: JSON.stringify(page.images || []),
       textBoxes: JSON.stringify(page.textBoxes || [])
     };
@@ -300,7 +314,7 @@ window.EditorController = class EditorController {
     const targetPage = this.pages[previousState.pageIndex];
     if (!targetPage) return;
 
-    targetPage.strokes = JSON.parse(previousState.strokes);
+    targetPage.strokes = previousState.strokes.map(value => JSON.parse(value));
     targetPage.images = JSON.parse(previousState.images);
     targetPage.textBoxes = JSON.parse(previousState.textBoxes);
 
@@ -329,7 +343,7 @@ window.EditorController = class EditorController {
           const p = this.pages[item.pageIndex];
           return {
             pageIndex: item.pageIndex,
-            strokes: JSON.stringify(p ? (p.strokes || []) : []),
+            strokes: this.snapshotStrokes(p?.strokes),
             images: JSON.stringify(p ? (p.images || []) : []),
             textBoxes: JSON.stringify(p ? (p.textBoxes || []) : [])
           };
@@ -341,7 +355,7 @@ window.EditorController = class EditorController {
       nextState.multiPages.forEach(item => {
         const targetPage = this.pages[item.pageIndex];
         if (targetPage) {
-          targetPage.strokes = JSON.parse(item.strokes);
+          targetPage.strokes = item.strokes.map(value => JSON.parse(value));
           targetPage.images = JSON.parse(item.images);
           targetPage.textBoxes = JSON.parse(item.textBoxes);
           const view = this.canvasEngine.pageViews[item.pageIndex];
@@ -359,14 +373,14 @@ window.EditorController = class EditorController {
       return;
     }
 
-    const pageIndex = this.currentPageIndex;
+    const pageIndex = nextState.pageIndex;
     const page = this.pages[pageIndex];
     if (!page) return;
 
     // Snapshot current state for Undo
     const currentState = {
       pageIndex,
-      strokes: JSON.stringify(page.strokes || []),
+      strokes: this.snapshotStrokes(page.strokes),
       images: JSON.stringify(page.images || []),
       textBoxes: JSON.stringify(page.textBoxes || [])
     };
@@ -375,7 +389,7 @@ window.EditorController = class EditorController {
     const targetPage = this.pages[nextState.pageIndex];
     if (!targetPage) return;
 
-    targetPage.strokes = JSON.parse(nextState.strokes);
+    targetPage.strokes = nextState.strokes.map(value => JSON.parse(value));
     targetPage.images = JSON.parse(nextState.images);
     targetPage.textBoxes = JSON.parse(nextState.textBoxes);
 
@@ -523,7 +537,7 @@ window.EditorController = class EditorController {
       } catch (e) {}
 
       // OCR background scan
-      if (window.Tesseract) {
+      if (await window.loadFarmNotesLibrary('Tesseract').catch(() => null)) {
         try {
           window.Tesseract.recognize(this.lastLensBlob, 'eng+tha').then(res => {
             if (res && res.data && res.data.text && res.data.text.trim()) {
@@ -611,7 +625,7 @@ window.EditorController = class EditorController {
 
     // 1. Try OCR text extraction for search query
     let recognizedText = '';
-    if (window.Tesseract) {
+    if (await window.loadFarmNotesLibrary('Tesseract').catch(() => null)) {
       try {
         const worker = await window.Tesseract.createWorker('tha+eng');
         const ret = await worker.recognize(blob);
@@ -2575,11 +2589,16 @@ window.EditorController = class EditorController {
       if (imgUrl) {
         drawPdf(imgUrl);
       } else {
-        storage.getAsset(page.pdfAssetId).then(blob => {
+        storage.getAsset(page.pdfAssetId).then(async blob => {
           if (blob) {
             imgUrl = URL.createObjectURL(blob);
             page._cachedPdfUrl = imgUrl;
             drawPdf(imgUrl);
+          } else if (await window.PDFEngine.renderUncachedPage(page, snapshotCanvas)) {
+            sCtx.save();
+            sCtx.scale(scaleX, scaleY);
+            page.strokes?.forEach(stroke => this.canvasEngine.drawSingleStroke(sCtx, stroke));
+            sCtx.restore();
           } else {
             if (this.canvasEngine.drawTemplateBackground) {
               sCtx.save();

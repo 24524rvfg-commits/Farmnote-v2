@@ -1,11 +1,12 @@
 /**
  * PDF Engine — FarmNotes PDF Import & Export (File Protocol Compatible)
- * - importPDF: renders each PDF page as a PNG asset into IndexedDB
+ * - importPDF: stores the original PDF and renders pages on demand
  * - exportNotebookToPDF: rebuilds PDF with annotations over original background
  * - savePDFToFile: uses File System Access API to overwrite original file
  */
 
-if (window.pdfjsLib) {
+async function loadPDFReader() {
+  await window.loadFarmNotesLibrary('pdfjsLib');
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
@@ -24,22 +25,30 @@ window.PDFEngine = {
         this._docCache.delete(notebookId);
       }
     }
-    if (!window.pdfjsLib || !storage) return null;
+    if (!storage) return null;
     const docPromise = (async () => {
       const rawPdfBlob = await storage.getAsset(`asset-${notebookId}-raw-pdf`);
       if (!rawPdfBlob) return null;
+      await loadPDFReader();
       const arrayBuffer = await rawPdfBlob.arrayBuffer();
       const loadingTask = window.pdfjsLib.getDocument({ data: arrayBuffer });
       return await loadingTask.promise;
     })();
     this._docCache.set(notebookId, docPromise);
-    return await docPromise;
+    try {
+      const doc = await docPromise;
+      if (!doc) this._docCache.delete(notebookId);
+      return doc;
+    } catch (error) {
+      this._docCache.delete(notebookId);
+      throw error;
+    }
   },
 
   // ─── IMPORT ───────────────────────────────────────────────────────────────
 
   async importPDF(file, storage, fileHandle = null, onProgress = null) {
-    if (!window.pdfjsLib) throw new Error('PDF.js library failed to load.');
+    await loadPDFReader();
 
     const arrayBuffer = await file.arrayBuffer();
     const loadingTask = window.pdfjsLib.getDocument({ data: arrayBuffer.slice(0) });
@@ -65,14 +74,8 @@ window.PDFEngine = {
       fileHandle:       fileHandle
     };
 
-    // Save notebook metadata first
-    await storage.saveNotebook(notebook);
-
-    // Save PDF arrayBuffer in asset storage as master backup for instant page recovery
-    try {
-      const pdfBlob = new Blob([arrayBuffer], { type: 'application/pdf' });
-      await storage.saveAsset(`asset-${notebookId}-raw-pdf`, pdfBlob);
-    } catch (e) {}
+    // Unvisited pages rely on the original, so fail before publishing the book if storage is full.
+    await storage.saveAsset(`asset-${notebookId}-raw-pdf`, new Blob([arrayBuffer], { type: 'application/pdf' }));
 
     // Render Page 1 IMMEDIATELY for instant notebook opening (< 0.5s)!
     const canvas = document.createElement('canvas');
@@ -117,21 +120,22 @@ window.PDFEngine = {
       const tCtx = thumbCanvas.getContext('2d');
       tCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
       notebook.coverImage = thumbCanvas.toDataURL('image/jpeg', 0.88);
-      await storage.saveNotebook(notebook);
     } catch (err) {
       console.warn('Failed to save cover thumbnail:', err);
     }
 
     // Create page objects for ALL pages so the notebook structure is ready instantly.
-    // Use firstW and firstH so landscape PDFs are recognized as landscape from page 1 to N!
+    // Keep each page orientation without rasterizing the entire document.
     for (let pageNum = 1; pageNum <= numPages; pageNum++) {
       const assetId = `asset-${notebookId}-page-${pageNum}`;
+      const layout = pageNum === 1 ? firstLayoutVp : (await pdfDoc.getPage(pageNum)).getViewport({ scale: 1 });
+      const width = pageNum === 1 ? firstW : (layout.width > layout.height ? 1066 : 794);
       const pageObj = {
         id:         `page-${notebookId}-${pageNum}`,
         notebookId,
         index:      pageNum - 1,
-        width:      firstW,
-        height:     firstH,
+        width,
+        height:     pageNum === 1 ? firstH : Math.round(width * layout.height / layout.width),
         template:   'pdf',
         pdfAssetId: assetId,
         pdfPageNum: pageNum,
@@ -140,68 +144,22 @@ window.PDFEngine = {
         images:     []
       };
       await storage.savePage(pageObj);
+      onProgress?.(pageNum, numPages);
     }
 
-    if (typeof onProgress === 'function') {
-      onProgress(1, numPages);
-    }
-
-    // Process remaining pages (2..N) asynchronously in the background
-    // so the notebook opens INSTANTLY for the user right now!
-    if (numPages > 1) {
-      setTimeout(async () => {
-        for (let pageNum = 2; pageNum <= numPages; pageNum++) {
-          try {
-            const assetId = `asset-${notebookId}-page-${pageNum}`;
-            const existing = await storage.getAsset(assetId);
-            if (existing) continue; // Already rendered on-demand!
-
-            const page     = await pdfDoc.getPage(pageNum);
-            const pUnscaled = page.getViewport({ scale: 1.0 });
-            const pIsLandscape = pUnscaled.width > pUnscaled.height;
-            const pTargetW = pIsLandscape ? 1066 : 794;
-            const pBaseScale = pTargetW / pUnscaled.width;
-            const layoutVp = page.getViewport({ scale: pBaseScale });
-            const pW       = Math.round(layoutVp.width);
-            const pH       = Math.round(layoutVp.height);
-
-            const pMaxDim = Math.max(pUnscaled.width, pUnscaled.height);
-            // DPR-aware scale (min 2) — no arbitrary pixel cap, same logic as page 1
-            const pDpr = Math.max(window.devicePixelRatio || 2, 2);
-            const pRenderScale = pBaseScale * pDpr;
-            const renderVp = page.getViewport({ scale: pRenderScale });
-            canvas.width  = Math.round(renderVp.width);
-            canvas.height = Math.round(renderVp.height);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
-
-            let blob = await new Promise(r => canvas.toBlob(r, 'image/webp', 0.98));
-            if (!blob) {
-              blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-            }
-            await storage.saveAsset(assetId, blob);
-
-            const pageObj = await storage.getPage(`page-${notebookId}-${pageNum}`);
-            if (pageObj) {
-              pageObj.width  = pW;
-              pageObj.height = pH;
-              await storage.savePage(pageObj);
-            }
-
-            if (typeof onProgress === 'function') {
-              onProgress(pageNum, numPages);
-            }
-          } catch (err) {
-            console.warn(`Background render error page ${pageNum}:`, err);
-          }
-          await new Promise(r => setTimeout(r, 10));
-        }
-      }, 50);
-    }
-
+    await storage.saveNotebook(notebook);
     return notebook;
+  },
+
+  async renderUncachedPage(pageData, canvas) {
+    if (!pageData.pdfPageNum) return false;
+    const doc = await this.getPDFDoc(pageData.notebookId, window.Storage);
+    if (!doc) return false;
+    const page = await doc.getPage(pageData.pdfPageNum);
+    const width = page.getViewport({ scale: 1 }).width;
+    const viewport = page.getViewport({ scale: canvas.width / width });
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    return true;
   },
 
   // ─── SHARED: build flat canvas list (background + annotations) ────────────
@@ -244,7 +202,7 @@ window.PDFEngine = {
               };
               img.src = imgUrl;
             });
-          } else {
+          } else if (!await this.renderUncachedPage(pageData, exportCanvas)) {
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, w, h);
           }
@@ -314,7 +272,7 @@ window.PDFEngine = {
   // ─── EXPORT (download) ────────────────────────────────────────────────────
 
   async exportNotebookToPDF(notebook, pages, canvasEngine) {
-    if (!window.PDFLib) throw new Error('PDFLib library failed to load.');
+
 
     const pdfBytes = await this._generatePDFBytes(notebook, pages, canvasEngine);
     const blob     = new Blob([pdfBytes], { type: 'application/pdf' });
@@ -353,7 +311,7 @@ window.PDFEngine = {
   // ─── SAVE TO FILE (overwrites original via File System Access API) ─────────
 
   async savePDFToFile(notebook, pages, canvasEngine, onStatusChange = null) {
-    if (!window.PDFLib) throw new Error('PDFLib library failed to load.');
+
 
     const filename = (notebook.originalFileName || (notebook.title.endsWith('.pdf') ? notebook.title : notebook.title + '.pdf'));
     let fileHandle = null;
@@ -408,7 +366,7 @@ window.PDFEngine = {
   // ─── INTERNAL: build PDF bytes ────────────────────────────────────────────
 
   async _generatePDFBytes(notebook, pages, canvasEngine, onProgress = null) {
-    const { PDFDocument } = window.PDFLib;
+    const { PDFDocument } = await window.loadFarmNotesLibrary('PDFLib');
     const storage = window.Storage;
 
     // ── OVERLAY MODE: for PDF-origin notebooks, load the original vector PDF
