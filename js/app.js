@@ -166,9 +166,32 @@ class App {
     }
   }
 
+  _applyHtmlLazyImages(doc) {
+    if (!doc || !doc.body) return;
+    const tagImage = (img) => {
+      if (!img.hasAttribute('loading')) img.loading = 'lazy';
+      if (!img.hasAttribute('decoding')) img.decoding = 'async';
+    };
+    doc.querySelectorAll('img').forEach(tagImage);
+    this._htmlImgObserver?.disconnect();
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.tagName === 'IMG') tagImage(node);
+          else if (node.querySelectorAll) node.querySelectorAll('img').forEach(tagImage);
+        }
+      }
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+    this._htmlImgObserver = observer;
+  }
+
   closeHtmlViewer() {
     const frame = document.getElementById('html-viewer-iframe');
     this.htmlRequest = null;
+    this._htmlImgObserver?.disconnect();
+    this._htmlImgObserver = null;
     if (!frame || !this._currentHtmlBlobUrl) return;
     try {
       if (this.htmlPositionKey && (frame.contentWindow.location.href === this._currentHtmlBlobUrl || frame.hasAttribute('srcdoc'))) {
@@ -248,6 +271,7 @@ class App {
     iframe.onload = () => {
       try {
         if (inline === null && iframe.contentWindow.location.href !== url) return;
+        this._applyHtmlLazyImages(iframe.contentDocument);
         const y = Number(localStorage.getItem(this.htmlPositionKey));
         if (y > 0) iframe.contentWindow.scrollTo(0, y);
       } catch {}
