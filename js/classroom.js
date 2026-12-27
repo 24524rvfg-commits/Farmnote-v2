@@ -335,7 +335,25 @@
       if (!this.clientId) return this.open();
       const oauth = window.google?.accounts?.oauth2;
       if (!oauth) return window.CustomDialog.alert('เชื่อมต่อ Google ไม่ได้', 'ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง');
+      const panel = document.createElement('dialog');
+      panel.className = 'drive-export';
+      panel.setAttribute('aria-label', 'ส่งออกไป Google Drive');
+      panel.innerHTML = `<b><i class="fa-brands fa-google-drive"></i> Google Drive · ไดรฟ์ของฉัน</b>
+        <h3 role="status"></h3><progress max="100"></progress><p></p>
+        <form method="dialog" hidden><button class="btn-primary">ปิด</button></form>`;
+      const bar = panel.querySelector('progress');
+      const report = (title, detail = '') => {
+        panel.querySelector('h3').textContent = title;
+        panel.querySelector('p').textContent = detail;
+        bar.removeAttribute('value');
+      };
+      panel.oncancel = e => { if (this.exporting) e.preventDefault(); };
+      panel.onclose = () => panel.remove();
+      document.body.appendChild(panel);
+      panel.showModal();
+      report('รอเลือกบัญชี Google', 'เลือกบัญชีปลายทางในหน้าต่าง Google');
       this.exporting = true;
+      let current = 1, total = 1;
       let saved = 0;
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       try {
@@ -349,10 +367,12 @@
             error_callback: fail
           }).requestAccessToken({ prompt: 'select_account' });
         });
+        report('กำลังเตรียมสมุด…', 'เปิดหน้านี้ไว้จนกว่าจะส่งออกเสร็จ');
         if (editor) await editor.flushPendingSaves();
         const upload = async (blob, part) => {
           const name = `FarmNotes_${stamp}_${part}.farmnotes`;
-          this.showToast('กำลังส่งขึ้น Drive · ' + part);
+          const label = `ไฟล์ที่ ${current}/${total}`;
+          report('กำลังเชื่อมต่อ Drive · ' + label, name);
           const start = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
@@ -362,25 +382,48 @@
           if (!start.ok) throw new Error('สร้างไฟล์ไม่ได้ HTTP ' + start.status);
           const session = start.headers.get('Location');
           if (!session) throw new Error('เปิดการอัปโหลดไม่ได้');
-          const result = await fetch(session, { method: 'PUT', body: blob });
-          if (!result.ok) throw new Error('อัปโหลดไม่สำเร็จ HTTP ' + result.status);
-          const file = await result.json();
+          const file = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', session);
+            xhr.responseType = 'json';
+            const mb = bytes => (bytes / 1048576).toFixed(2);
+            const update = loaded => {
+              const percent = Math.floor(100 * loaded / blob.size);
+              report(`กำลังอัปโหลด · ${label} · ${percent}%`, `${mb(loaded)} / ${mb(blob.size)} MB · ${name}`);
+              bar.value = percent;
+            };
+            update(0);
+            xhr.upload.onprogress = e => update(e.loaded);
+            xhr.upload.onload = () => report('กำลังตรวจสอบไฟล์กับ Drive · ' + label, name);
+            xhr.onload = () => xhr.status >= 200 && xhr.status < 300 && xhr.response
+              ? resolve(xhr.response) : reject(new Error('อัปโหลดไม่สำเร็จ HTTP ' + xhr.status));
+            xhr.onerror = xhr.onabort = () => reject(new Error('การเชื่อมต่อ Drive ขาดหาย'));
+            xhr.send(blob);
+          });
           if (!file.id || Number(file.size) !== blob.size) throw new Error('ตรวจสอบขนาดไฟล์ไม่ได้');
           saved++;
         };
-        this.showToast('กำลังสร้างไฟล์สำรอง…');
+        report('กำลังสร้างไฟล์สำรอง…');
         if (notebookId) {
           const nb = await window.Storage.getNotebook(notebookId);
           if (!nb) throw new Error('ไม่พบสมุด');
           await window.Storage.exportBatch([nb], (nb.title || 'Notebook').replaceAll('/', '_'), upload);
         } else {
-          await window.Storage.downloadBackupFile(null, upload);
+          await window.Storage.downloadBackupFile((index, count, books) => {
+            current = index;
+            total = count;
+            report(`กำลังเตรียมไฟล์ที่ ${index}/${count}`, `${books} เล่ม · ตรวจสอบแล้ว ${saved} ไฟล์`);
+          }, upload);
         }
-        window.CustomDialog.alert('ส่งออกสำเร็จ', `บันทึกในไดรฟ์ของฉัน ${saved} ไฟล์ ค้นหาด้วย FarmNotes_${stamp}`);
+        report('ส่งออกสำเร็จ', `บันทึกในไดรฟ์ของฉัน ${saved} ไฟล์ ค้นหาด้วย FarmNotes_${stamp}`);
+        bar.value = 100;
       } catch (err) {
-        window.CustomDialog.alert('ส่งออกไม่ครบ', `ตรวจสอบสำเร็จแล้ว ${saved} ไฟล์ · ${err.message}`);
+        bar.hidden = true;
+        report('ส่งออกไม่ครบ', `ตรวจสอบสำเร็จแล้ว ${saved} ไฟล์ · ${err.message}`);
       } finally {
         this.exporting = false;
+        panel.querySelector('form').hidden = false;
+        panel.querySelector('button').focus();
       }
     }
 
