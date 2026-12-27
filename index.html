@@ -18,11 +18,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <!-- App Stylesheets -->
-  <link rel="stylesheet" href="css/reset.css?v=2.15.1">
-  <link rel="stylesheet" href="css/theme.css?v=2.15.1">
-  <link rel="stylesheet" href="css/library.css?v=2.15.1">
-  <link rel="stylesheet" href="css/editor.css?v=2.15.1">
-  <link rel="stylesheet" href="css/calendar.css?v=2.15.1">
+  <link rel="stylesheet" href="css/reset.css?v=2.15.2">
+  <link rel="stylesheet" href="css/theme.css?v=2.15.2">
+  <link rel="stylesheet" href="css/library.css?v=2.15.2">
+  <link rel="stylesheet" href="css/editor.css?v=2.15.2">
+  <link rel="stylesheet" href="css/calendar.css?v=2.15.2">
 
   <!-- External Libraries: Google Identity Services -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -30,7 +30,7 @@
   <!-- Auto-Purge Cache & Service Worker on Version Bump (Fixes Chromebook 403 & stale code) -->
   <script>
     (function() {
-      const APP_VER = '2.15.1';
+      const APP_VER = '2.15.2';
       if (localStorage.getItem('farmnotes_app_version') !== APP_VER) {
         localStorage.setItem('farmnotes_app_version', APP_VER);
         if ('caches' in window) {
@@ -1468,15 +1468,15 @@
   </div>
 
   <!-- Standard Application Scripts (No module / Works on file:// protocol!) -->
-  <script src="js/tools.js?v=2.15.1"></script>
-  <script src="js/storage.js?v=2.15.1"></script>
-  <script src="js/canvas.js?v=2.15.1"></script>
-  <script src="js/pdf.js?v=2.15.1"></script>
-  <script src="js/classroom.js?v=2.15.1"></script>
-  <script src="js/calendar.js?v=2.15.1"></script>
-  <script src="js/library.js?v=2.15.1"></script>
-  <script src="js/editor.js?v=2.15.1"></script>
-  <script src="js/app.js?v=2.15.1"></script>
+  <script src="js/tools.js?v=2.15.2"></script>
+  <script src="js/storage.js?v=2.15.2"></script>
+  <script src="js/canvas.js?v=2.15.2"></script>
+  <script src="js/pdf.js?v=2.15.2"></script>
+  <script src="js/classroom.js?v=2.15.2"></script>
+  <script src="js/calendar.js?v=2.15.2"></script>
+  <script src="js/library.js?v=2.15.2"></script>
+  <script src="js/editor.js?v=2.15.2"></script>
+  <script src="js/app.js?v=2.15.2"></script>
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {

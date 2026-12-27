@@ -152,6 +152,7 @@ window.LibraryController = class LibraryController {
   }
 
   renderNotebooks(notebooks) {
+    const previousCards = this.bookCards;
     if (this.renderedBooks !== notebooks || this.renderedFilter !== this.currentFilter) {
       this.covers?.close();
       this.covers = this.observeCovers();
@@ -297,7 +298,18 @@ window.LibraryController = class LibraryController {
 
       this.grid.appendChild(card);
       this.bookCards.set(nb.id, card);
-      this.covers.add(card, nb);
+      const previous = previousCards?.get(nb.id);
+      const preview = previous?.querySelector('.has-slide-preview');
+      const old = previous?.coverBook;
+      card.coverBook = nb;
+      if (preview && old && old.coverImage === nb.coverImage &&
+          old.favorite === nb.favorite && old.title === nb.title &&
+          old.template === nb.template && old.coverIcon === nb.coverIcon &&
+          (nb.coverImage || old.updatedAt === nb.updatedAt)) {
+        card.querySelector('.notebook-cover').replaceWith(preview);
+      } else {
+        this.covers.add(card, nb);
+      }
     });
   }
 
@@ -363,15 +375,22 @@ window.LibraryController = class LibraryController {
     }
 
     if (previewUrl) {
+      const image = new Image();
+      image.src = previewUrl;
+      try { await image.decode(); } catch { return; }
+      if (this.bookCards.get(nb.id) !== card) return;
+      image.className = 'cover-slide-img';
+      image.alt = nb.title;
       coverEl.classList.add('has-slide-preview');
       coverEl.innerHTML = `
         <div class="cover-slide-wrapper">
-          <img src="${previewUrl}" class="cover-slide-img" alt="${nb.title}" loading="lazy">
+
         </div>
         ${nb.favorite ? '<i class="fa-solid fa-star fav-badge"></i>' : ''}
         ${(nb.template === 'pdf' || nb.coverIcon === 'fa-file-pdf') ? '<div class="cover-page-badge"><i class="fa-solid fa-file-pdf"></i> PDF</div>' : ''}
         ${nb.template === 'html' ? '<div class="cover-page-badge" style="background:rgba(99,102,241,0.92);"><i class="fa-solid fa-code"></i> HTML</div>' : ''}
       `;
+      coverEl.querySelector('.cover-slide-wrapper').appendChild(image);
     }
   }
 
