@@ -131,11 +131,49 @@ window.EditorController = class EditorController {
   snapshotList(items = []) {
     this.undoItemHistory ||= new WeakMap();
     return (items || []).map(item => {
-      const json = JSON.stringify(item);
-      if (!item || typeof item !== 'object') return json;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return JSON.stringify(item);
+      const keys = Object.keys(item);
+      const points = item.points;
+      if (Array.isArray(points) && points.length && keys.every(key => key === 'points' || typeof item[key] !== 'object')) {
+        const previous = this.undoItemHistory.get(item);
+        if (!points[0]) return JSON.stringify(item);
+        const fields = Object.keys(points[0]);
+        const count = fields.length;
+        const coords = previous?.coords;
+        let same = coords?.length === points.length * count &&
+          keys.length === previous.keys.length && keys.every((key, i) =>
+            key === previous.keys[i] && (key === 'points' || Object.is(item[key], previous.values[i])));
+        const values = coords?.length === points.length * count ? coords : new Float64Array(points.length * count);
+        for (let i = 0; i < points.length; i++) {
+          const point = points[i];
+          const names = Object.keys(point || {});
+          if (names.length !== count || names.some((name, j) => name !== fields[j] || typeof point[name] !== 'number')) {
+            this.undoItemHistory.delete(item);
+            return JSON.stringify(item);
+          }
+          for (let j = 0; j < count; j++) {
+            const index = i * count + j;
+            const value = point[fields[j]];
+            if (!Object.is(values[index], value)) same = false;
+            values[index] = value;
+          }
+        }
+        if (same && fields.every((field, i) => field === previous.fields[i]) && count === previous.fields.length) return previous.json;
+        const json = JSON.stringify(item);
+        this.undoItemHistory.set(item, { keys, fields, coords: values, values: keys.map(key => key === 'points' ? null : item[key]), json });
+        return json;
+      }
+      if (keys.some(key => item[key] !== null && typeof item[key] === 'object')) {
+        this.undoItemHistory.delete(item);
+        return JSON.stringify(item);
+      }
       const previous = this.undoItemHistory.get(item);
-      if (previous === json) return previous;
-      this.undoItemHistory.set(item, json);
+      if (previous && !previous.coords && keys.length === previous.keys.length &&
+          keys.every((key, index) => key === previous.keys[index] && Object.is(item[key], previous.values[index]))) {
+        return previous.json;
+      }
+      const json = JSON.stringify(item);
+      this.undoItemHistory.set(item, { keys, values: keys.map(key => item[key]), json });
       return json;
     });
   }

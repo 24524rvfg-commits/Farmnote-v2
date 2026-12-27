@@ -166,6 +166,73 @@ class App {
     }
   }
 
+  async _prepareHtmlImages(html, request) {
+    // Keep the original bytes for large inline images and scripts.
+    const parts = [];
+    let start = 0;
+    let raw = '';
+    let pending = '';
+    let offset = 0;
+    const reader = html.stream().getReader();
+    try {
+      while (request === this.htmlRequest) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = pending + new TextDecoder('latin1').decode(value);
+        const base = offset - pending.length;
+        offset += value.length;
+        pending = '';
+        let resume = 0;
+        if (raw === 'comment') {
+          resume = chunk.indexOf('-->') + 3;
+          if (resume === 2) {
+            pending = chunk.slice(-2);
+            continue;
+          }
+          raw = '';
+        }
+        const tags = /<!--|<\/?[a-z][\w:-]*(?=[\s/>])/gi;
+        tags.lastIndex = resume;
+        let match;
+        while ((match = tags.exec(chunk))) {
+          const tag = match[0].toLowerCase();
+          if (raw) {
+            if (tag === '</' + raw) raw = '';
+            continue;
+          }
+          if (tag === '<!--') {
+            const end = chunk.indexOf('-->', tags.lastIndex);
+            if (end < 0) {
+              raw = 'comment';
+              pending = chunk.slice(-2);
+              break;
+            }
+            tags.lastIndex = end + 3;
+            continue;
+          }
+          if (['<script', '<style', '<textarea', '<title'].includes(tag)) raw = tag.slice(1);
+          if (tag !== '<img') continue;
+          const end = chunk.indexOf('>', tags.lastIndex);
+          if (end < 0 && chunk.length - match.index < 4096) {
+            pending = chunk.slice(match.index);
+            break;
+          }
+          const attrs = chunk.slice(tags.lastIndex, end < 0 ? undefined : end);
+          if (/\sloading\s*=/i.test(attrs)) continue;
+          const at = base + tags.lastIndex;
+          parts.push(html.slice(start, at), ' loading="lazy"');
+          start = at;
+        }
+        if (!pending) pending = chunk.match(/<\/?[\w!-]{0,12}$/)?.[0] || '';
+      }
+    } finally {
+      await reader.cancel();
+    }
+    if (!start) return html;
+    parts.push(html.slice(start));
+    return new Blob(parts, { type: html.type });
+  }
+
   _applyHtmlLazyImages(doc) {
     if (!doc || !doc.body) return;
     const tagImage = (img) => {
@@ -264,9 +331,11 @@ class App {
     const asset = await window.Storage.getAsset(assetId);
     if (request !== this.htmlRequest) return;
     const html = new Blob([asset || '<p>ไม่พบข้อมูล HTML</p>'], { type: 'text/html;charset=utf-8' });
-    const inline = location.protocol === 'file:' ? await html.text() : null;
+    const prepared = await this._prepareHtmlImages(html, request);
     if (request !== this.htmlRequest) return;
-    const url = this._currentHtmlBlobUrl = URL.createObjectURL(html);
+    const inline = location.protocol === 'file:' ? await prepared.text() : null;
+    if (request !== this.htmlRequest) return;
+    const url = this._currentHtmlBlobUrl = URL.createObjectURL(prepared);
     this.htmlPositionKey = 'farmnotes_html_scroll_' + nb.id;
     iframe.onload = () => {
       try {
