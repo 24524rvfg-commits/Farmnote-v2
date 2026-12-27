@@ -369,7 +369,40 @@
         });
         report('กำลังเตรียมสมุด…', 'เปิดหน้านี้ไว้จนกว่าจะส่งออกเสร็จ');
         if (editor) await editor.flushPendingSaves();
+        const api = 'https://www.googleapis.com/drive/v3/files';
+        const headers = { Authorization: 'Bearer ' + token };
+        const folder = async (parent, name) => {
+          const mimeType = 'application/vnd.google-apps.folder';
+          const q = `trashed=false and '${parent}' in parents and mimeType='${mimeType}' and name='${name}'`;
+          const query = new URLSearchParams({ q, fields: 'files(id)', pageSize: '1' });
+          const found = await fetch(api + '?' + query, { headers });
+          if (!found.ok) throw new Error('ค้นหาโฟลเดอร์ไม่ได้ HTTP ' + found.status);
+          const existing = (await found.json()).files?.[0];
+          if (existing) return existing.id;
+          const created = await fetch(api, {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, mimeType, parents: [parent] })
+          });
+          if (!created.ok) throw new Error('สร้างโฟลเดอร์ไม่ได้ HTTP ' + created.status);
+          const { id } = await created.json();
+          if (!id) throw new Error('ไม่พบโฟลเดอร์ปลายทาง');
+          return id;
+        };
+        const run = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '-');
+        const path = ['FarmNotes', ...(notebookId ? ['Notebooks'] : ['Backups', run])];
+        let destination;
         const upload = async (blob, part) => {
+          if (!destination) {
+            report('กำลังเตรียมโฟลเดอร์', path.join(' / '));
+            destination = 'root';
+            for (const name of path) destination = await folder(destination, name);
+            const link = document.createElement('a');
+            link.href = 'https://drive.google.com/drive/folders/' + encodeURIComponent(destination);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = 'เปิดโฟลเดอร์ใน Drive ↗';
+            panel.querySelector('form').prepend(link);
+          }
           const name = `FarmNotes_${stamp}_${part}.farmnotes`;
           const label = `ไฟล์ที่ ${current}/${total}`;
           report('กำลังเชื่อมต่อ Drive · ' + label, name);
@@ -377,7 +410,7 @@
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
               'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) },
-            body: JSON.stringify({ name })
+            body: JSON.stringify({ name, parents: [destination] })
           });
           if (!start.ok) throw new Error('สร้างไฟล์ไม่ได้ HTTP ' + start.status);
           const session = start.headers.get('Location');
@@ -415,7 +448,7 @@
             report(`กำลังเตรียมไฟล์ที่ ${index}/${count}`, `${books} เล่ม · ตรวจสอบแล้ว ${saved} ไฟล์`);
           }, upload);
         }
-        report('ส่งออกสำเร็จ', `บันทึกในไดรฟ์ของฉัน ${saved} ไฟล์ ค้นหาด้วย FarmNotes_${stamp}`);
+        report('ส่งออกสำเร็จ', `บันทึก ${saved} ไฟล์ใน ${path.join(' / ')}${saved > 1 ? ' · เก็บทุกส่วนไว้ด้วยกันเพื่อกู้คืนครบทุกเล่ม' : ''}`);
         bar.value = 100;
       } catch (err) {
         bar.hidden = true;
