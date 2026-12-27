@@ -462,7 +462,7 @@ window.Storage = {
   },
 
   // ── Backup & Restore (Full Data Migration) ─────────────────────────────────
-  async exportBatch(notebooks, partLabel = 'All') {
+  async exportBatch(notebooks, partLabel = 'All', upload) {
     const db = await getDB();
     const nbIds = new Set(notebooks.map(n => n.id));
 
@@ -504,8 +504,10 @@ window.Storage = {
             reader.readAsDataURL(blobData);
           });
         }
+        if (upload && !dataUrl) throw new Error('อ่านไฟล์แนบไม่ได้');
         assets.push({ id: assetId, data: dataUrl });
       } catch (e) {
+        if (upload) throw e;
         console.warn('Skip asset:', assetId, e);
       }
     }
@@ -523,9 +525,11 @@ window.Storage = {
 
     const jsonStr = JSON.stringify(backupData);
     const blob = new Blob([jsonStr], { type: 'application/json' });
+    if (upload) return upload(blob, partLabel);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const dateStr = new Date().toISOString().slice(0, 10);
+
     const isChunkOrAll = partLabel.startsWith('Part') || partLabel === 'All';
     a.href = url;
     a.download = isChunkOrAll
@@ -551,7 +555,7 @@ window.Storage = {
     return await this.exportBatch([nb], cleanTitle);
   },
 
-  async downloadBackupFile(onProgress) {
+  async downloadBackupFile(onProgress, upload) {
     const notebooks = await this.getAllNotebooks();
     if (!notebooks || notebooks.length === 0) {
       throw new Error('ไม่พบสมุดโน้ตในระบบ');
@@ -561,7 +565,7 @@ window.Storage = {
     const totalChunks = Math.ceil(notebooks.length / CHUNK_SIZE);
 
     if (totalChunks === 1) {
-      return await this.exportBatch(notebooks, 'All');
+      return await this.exportBatch(notebooks, 'All', upload);
     }
 
     for (let i = 0; i < totalChunks; i++) {
@@ -570,8 +574,8 @@ window.Storage = {
       if (onProgress) {
         onProgress(i + 1, totalChunks, chunk.length);
       }
-      await this.exportBatch(chunk, partLabel);
-      if (i < totalChunks - 1) {
+      await this.exportBatch(chunk, partLabel, upload);
+      if (!upload && i < totalChunks - 1) {
         await new Promise(r => setTimeout(r, 1200));
       }
     }

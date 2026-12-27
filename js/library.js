@@ -666,6 +666,7 @@ window.LibraryController = class LibraryController {
     }
 
     // ── Backup Data (Safe Chunked Export) ────────────────────────────────────
+    document.getElementById('btn-backup-drive').addEventListener('click', () => window.ClassroomExplorer.exportToDrive());
     const btnBackup = document.getElementById('btn-backup-data');
     if (btnBackup) {
       btnBackup.addEventListener('click', async () => {

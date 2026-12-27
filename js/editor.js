@@ -1107,6 +1107,10 @@ window.EditorController = class EditorController {
       }
     });
 
+    document.getElementById('btn-export-native-drive').addEventListener('click', () => {
+      closeExportMenu();
+      if (this.currentNotebook) window.ClassroomExplorer.exportToDrive(this.currentNotebook.id, this);
+    });
     const btnExportNative = document.getElementById('btn-export-native');
     if (btnExportNative) {
       btnExportNative.addEventListener('click', async () => {

@@ -330,6 +330,60 @@
       }
     }
 
+    async exportToDrive(notebookId, editor) {
+      if (this.exporting) return this.showToast('กำลังส่งออกอยู่');
+      if (!this.clientId) return this.open();
+      const oauth = window.google?.accounts?.oauth2;
+      if (!oauth) return window.CustomDialog.alert('เชื่อมต่อ Google ไม่ได้', 'ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง');
+      this.exporting = true;
+      let saved = 0;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      try {
+        const scope = 'https://www.googleapis.com/auth/drive.file';
+        const token = await new Promise((resolve, reject) => {
+          const fail = () => reject(new Error('กรุณาเลือกบัญชีและอนุญาตให้สร้างไฟล์ใน Drive'));
+          oauth.initTokenClient({
+            client_id: this.clientId, scope, include_granted_scopes: false,
+            callback: result => result.access_token && oauth.hasGrantedAllScopes(result, scope)
+              ? resolve(result.access_token) : fail(),
+            error_callback: fail
+          }).requestAccessToken({ prompt: 'select_account' });
+        });
+        if (editor) await editor.flushPendingSaves();
+        const upload = async (blob, part) => {
+          const name = `FarmNotes_${stamp}_${part}.farmnotes`;
+          this.showToast('กำลังส่งขึ้น Drive · ' + part);
+          const start = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+              'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) },
+            body: JSON.stringify({ name })
+          });
+          if (!start.ok) throw new Error('สร้างไฟล์ไม่ได้ HTTP ' + start.status);
+          const session = start.headers.get('Location');
+          if (!session) throw new Error('เปิดการอัปโหลดไม่ได้');
+          const result = await fetch(session, { method: 'PUT', body: blob });
+          if (!result.ok) throw new Error('อัปโหลดไม่สำเร็จ HTTP ' + result.status);
+          const file = await result.json();
+          if (!file.id || Number(file.size) !== blob.size) throw new Error('ตรวจสอบขนาดไฟล์ไม่ได้');
+          saved++;
+        };
+        this.showToast('กำลังสร้างไฟล์สำรอง…');
+        if (notebookId) {
+          const nb = await window.Storage.getNotebook(notebookId);
+          if (!nb) throw new Error('ไม่พบสมุด');
+          await window.Storage.exportBatch([nb], (nb.title || 'Notebook').replaceAll('/', '_'), upload);
+        } else {
+          await window.Storage.downloadBackupFile(null, upload);
+        }
+        window.CustomDialog.alert('ส่งออกสำเร็จ', `บันทึกในไดรฟ์ของฉัน ${saved} ไฟล์ ค้นหาด้วย FarmNotes_${stamp}`);
+      } catch (err) {
+        window.CustomDialog.alert('ส่งออกไม่ครบ', `ตรวจสอบสำเร็จแล้ว ${saved} ไฟล์ · ${err.message}`);
+      } finally {
+        this.exporting = false;
+      }
+    }
+
     openForChapterImport(onImported, source = 'drive') {
       this._chapterImportCallback = onImported;
       this.open();
